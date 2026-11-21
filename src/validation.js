@@ -38,7 +38,7 @@ const getTechnique = (note, ...names) => {
 export function findChartIssues(project, options = {}) {
   if (typeof options === 'string') options = {target: options};
   const target = options.target ?? 'feedpak';
-  const stock = target === 'cdlc' || target === 'xml';
+  const stock = target === 'cdlc' || target === 'xml' || target === 'rs2014_sources';
   const epsilon = finite(options.epsilon) && options.epsilon >= 0 ? options.epsilon : 0.001;
   // Chart XML stores times to the millisecond; a linked note and its target can each round by half of that.
   const linkTolerance = Math.max(epsilon, 0.002);
@@ -298,10 +298,17 @@ export function findChartIssues(project, options = {}) {
     }
     const slots = Array.isArray(tones.slots) ? tones.slots : ownObject(tones.slots) ? Object.values(tones.slots) : null;
     if (slots) for (const name of used) if (!slots.includes(name)) emit('tone.unallocated', `Tone "${name}" is not assigned to an arrangement slot.`, {path: `${basePath}.tones.slots`, severity: stock ? 'error' : 'warning'});
-    if (stock && used.size > 4) emit('tone.stockLimit', 'Stock RS2014 supports at most four distinct arrangement tones.', {path: `${basePath}.tones`});
+    if (stock && used.size > 4) emit('tone.stockLimit', 'Rocksmith 2014 export supports four named arrangement tones here; a fifth needs a separately verified chart construction.', {path: `${basePath}.tones`});
     for (const name of used) {
       const definition = has(toneDefinitions, name) ? toneDefinitions[name] : null;
-      if (!ownObject(definition)) { emit('tone.definitionMissing', `Tone "${name}" has no gear definition.`, {path: `${basePath}.tones.definitions`, severity: target === 'cdlc' ? 'error' : 'warning'}); continue; }
+      const candidateDefinitions=Object.entries(toneDefinitions).filter(([label,value])=>/^Tone \d+(?: copy \d+)?$/.test(label)&&ownObject(value)&&(value.name||value.Key||value.Name||value.id)===name).map(([,value])=>JSON.stringify(value));
+      const distinctCandidates=new Set(candidateDefinitions);
+      if (!ownObject(definition)) {
+        if(distinctCandidates.size>1)emit('tone.definitionAmbiguous', `Tone "${name}" has multiple retained gear definitions; choose the intended source tone before export.`, {path: `${basePath}.tones.definitions`, severity: target === 'cdlc' ? 'error' : 'warning'});
+        else emit('tone.definitionMissing', `Tone "${name}" has no gear definition.`, {path: `${basePath}.tones.definitions`, severity: target === 'cdlc' ? 'error' : 'warning'});
+        continue;
+      }
+      if([...distinctCandidates].some(candidate=>candidate!==JSON.stringify(definition)))emit('tone.definitionAmbiguous', `Tone "${name}" also has a different retained gear definition; review its source before export.`, {path: `${basePath}.tones.definitions`, severity: target === 'cdlc' ? 'error' : 'warning'});
       const gear = definition.GearList ?? definition.gearList;
       if (target === 'cdlc' && (!ownObject(gear) || !ownObject(gear.Amp ?? gear.amp))) emit('tone.nativeDefinition', `Tone "${name}" needs a native RS2014 GearList/Amp definition for CDLC.`, {path: `${basePath}.tones.definitions`});
     }

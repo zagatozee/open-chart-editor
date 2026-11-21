@@ -928,7 +928,7 @@ def _arrangement(raw, entry, index, drums=False):
             seen={}
             named={}
             for i,t in enumerate(tones['definitions']):
-                name=str(t.get('name',t.get('id',f'Tone {i}')))
+                name=str(t.get('name') or t.get('Key') or t.get('Name') or t.get('id') or f'Tone {i}')
                 if name in seen:
                     seen[name]+=1
                     name=f'{name} ({seen[name]})'
@@ -2452,9 +2452,11 @@ def _validate_stock_records(arr):
                 raise ProjectError('Stock Rocksmith2014 supports at most 32 bend points per note; simplify the curve explicitly or retain its complete data as Feedpak/JSON')
 
 
-def save_xml(project, arrangement_id=None, *, rs7x=False):
+def save_xml(project, arrangement_id=None, *, rs7x=False, rplus_native=False):
     """rs7x: the arrangement has been put in the RS7X order by rs7x.stock_order
-    (DLC Builder export of seven-string guitar only)."""
+    (DLC Builder export of seven-string guitar only). rplus_native leaves
+    RS2014 named-tone fields out for the separate R+ chart adapter; the normal
+    RS2014 path retains its four-name export restriction."""
     validate_project(project)
     arr = next((a for a in project['arrangements'] if a['id'] == arrangement_id), project['arrangements'][0] if arrangement_id is None else None)
     if arr is None:
@@ -2473,7 +2475,7 @@ def save_xml(project, arrangement_id=None, *, rs7x=False):
     count = int(arr.get('stringCount', len(arr.get('tuning',[]))))
     if rs7x and not (kind == 'guitar' and count == 7 and arr.get('_rs7xOrdered')):
         raise ProjectError('The RS7X layout is for seven-string guitar in the RS7X string order')
-    if count != len(BASES[kind]) and not rs7x:
+    if count != len(BASES[kind]) and not rs7x and not (rplus_native and kind == 'bass' and count in (5, 6)):
         raise ProjectError('Rocksmith 2014 XML requires six-string guitar or four-string bass; extended charts must be saved as Feedpak')
     columns = 7 if rs7x else 6
     root = ET.fromstring(arr['_xml']) if arr.get('_xml') else ET.Element('song',version='7')
@@ -2586,7 +2588,7 @@ def save_xml(project, arrangement_id=None, *, rs7x=False):
         container(root,'phrases',[ET.Element('phrase',name=str(p.get('name','phrase')),maxDifficulty=str(difficulty),solo='0',disparity='0',ignore='0') for p in phrase_rows])
         container(root,'phraseIterations',[ET.Element('phraseIteration',time=str(p.get('time',0)),phraseId=str(i),variation='') for i,p in enumerate(phrase_rows)])
     tones = arr.get('tones',project.get('tones'))
-    if isinstance(tones,dict):
+    if isinstance(tones,dict) and not rplus_native:
         base = str(tones.get('base') or 'Default')
         text('tonebase',base)
         names = list(dict.fromkeys([base]+[str(c.get('name','Default')) for c in tones.get('changes',[])]))
@@ -2604,7 +2606,7 @@ def save_xml(project, arrangement_id=None, *, rs7x=False):
             level_arr['_difficulty']=source['difficulty']
             level_arr.update({field:copy.deepcopy(source.get(field,[])) for field in LEVEL_FIELDS})
             subproject={**project,'arrangements':[level_arr]}
-            parsed=ET.fromstring(save_xml(subproject,level_arr['id'],rs7x=rs7x))
+            parsed=ET.fromstring(save_xml(subproject,level_arr['id'],rs7x=rs7x,rplus_native=rplus_native))
             authored.append(parsed.find(f'./levels/level[@difficulty="{source["difficulty"]}"]'))
         container(root,'levels',authored)
         highest=arr['difficulties'][-1]['difficulty']

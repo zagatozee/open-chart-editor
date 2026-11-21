@@ -8,7 +8,7 @@ from PyInstaller.utils.hooks import copy_metadata
 ROOT = Path(SPECPATH).parent
 MODULES = sorted(path for path in ROOT.glob('*.py') if path.name != 'standalone.py')
 # Licence texts of what the program bundles, as THIRD-PARTY-NOTICES.txt describes.
-BUNDLED = [item for name in ('fastapi', 'uvicorn', 'python-multipart', 'PyYAML', 'jsonschema', 'PyGuitarPro')
+BUNDLED = [item for name in ('fastapi', 'uvicorn', 'python-multipart', 'PyYAML', 'jsonschema', 'PyGuitarPro', 'Pillow')
            for item in copy_metadata(name, recursive=True)]
 PYTHON_LICENSE = [(str(path), 'licenses/python') for folder in (Path(os.__file__).parent, Path(sys.base_prefix))
                   for path in folder.glob('LICENSE*')]

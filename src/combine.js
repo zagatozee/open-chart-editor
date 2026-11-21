@@ -3,7 +3,7 @@
 // split one guitarist's acoustic intro, rhythm, solo and delay parts). Original logic;
 // no DOM, audio or network. The source arrangements are never modified.
 import {clone,uid} from './model.js';
-import {createTone,copyTone} from './tone-rack.js';
+import {createTone} from './tone-rack.js';
 
 const MIN_SPAN=.05,EPS=.001,TONE_LEAD=.5;
 const fretted=a=>a.type==='guitar'||a.type==='bass';
@@ -149,21 +149,44 @@ export function combineArrangements(project,ids,{name='Combined',tones={},decisi
  for(const a of parts)for(const phrase of a.phrases||[])if(!out.phrases.some(p=>Math.abs(p.time-phrase.time)<.01)){const copy=clone(phrase);if(copy.id)copy.id=uid();out.phrases.push(copy);}
  out.phrases.sort((x,y)=>x.time-y.time);
 
- // Tones: one per source part, switched where the playing part changes.
- const definitions={},changes=[];
- for(const id of ids){
-  const a=byId.get(id),tone=toneOf(id),source=a.tones?.definitions?.[a.tones?.base]??Object.values(a.tones?.definitions||{})[0];
-  // A copy under the new name (its key follows the name); gear the catalog rejects is kept as it was.
-  if(source)try{definitions[tone]=copyTone(source,tone);}catch{definitions[tone]={...clone(source),name:tone};}
+ // Carry each source's active tone at a run boundary and every switch inside it.
+ // Names are editor labels; identity is the complete definition, so equal labels
+ // with different gear receive separate names in the combined arrangement.
+ const definitions={},changes=[],resolved=new Map(),defaulted=new Set();
+ const resolve=(id,sourceName)=>{
+  const a=byId.get(id),sourceDefinitions=a.tones?.definitions||{},hasDefinitions=Object.keys(sourceDefinitions).length>0;
+  const original=sourceDefinitions[sourceName];
+  if(hasDefinitions&&!original)throw Error(`Tone "${sourceName}" in ${a.name} has no source gear definition`);
+  const label=hasDefinitions?sourceName:toneOf(id),definition=original?clone(original):createTone(label);
+  if(!hasDefinitions)defaulted.add(label);
+  const signature=JSON.stringify(definition),identity=id+'\0'+sourceName;
+  if(resolved.has(identity))return resolved.get(identity);
+  let target=label,number=2;
+  while(definitions[target]&&JSON.stringify(definitions[target])!==signature)target=`${label} copy ${number++}`;
+  if(!definitions[target])definitions[target]=definition;
+  resolved.set(identity,target);return target;
+ };
+ const sourceToneAt=(a,time)=>{
+  const changes=[...(a.tones?.changes||[])].sort((x,y)=>x.time-y.time);
+  return changes.filter(change=>change.time<=time).at(-1)?.name||a.tones?.base||a.name;
+ };
+ let base=null,current=null;
+ for(let i=0;i<runs.length;i++){
+  const run=runs[i],a=byId.get(run.source),atStart=resolve(run.source,sourceToneAt(a,run.start));
+  if(base===null){base=atStart;current=atStart;}
+  else if(atStart!==current){
+   const previous=runs[i-1],gap=run.start-previous.end,time=gap>2*TONE_LEAD?run.start-TONE_LEAD:Math.max(previous.end,run.start-Math.max(0,gap)/2);
+   changes.push({time:Math.max(0,Math.min(run.start,time)),name:atStart});current=atStart;
+  }
+  for(const change of [...(a.tones?.changes||[])].sort((x,y)=>x.time-y.time)){
+   if(change.time<=run.start+EPS||change.time>=run.end-EPS)continue;
+   const name=resolve(run.source,change.name);
+   if(name!==current){changes.push({time:change.time,name});current=name;}
+  }
  }
- runs.forEach((run,i)=>{
-  if(!i)return;const previous=runs[i-1];if(toneOf(previous.source)===toneOf(run.source))return;
-  const gap=run.start-previous.end,time=gap>2*TONE_LEAD?run.start-TONE_LEAD:Math.max(previous.end,run.start-Math.max(0,gap)/2);
-  changes.push({time:Math.max(0,Math.min(run.start,time)),name:toneOf(run.source)});
- });
- const used=[...new Set([runs.length?toneOf(runs[0].source):toneOf(ids[0]),...changes.map(c=>c.name)])];
- const missingTones=used.filter(n=>!definitions[n]);
- out.tones={base:used[0],changes,definitions:Object.fromEntries(used.map(n=>[n,definitions[n]??createTone(n)]))};
+ if(base===null)base=resolve(ids[0],sourceToneAt(byId.get(ids[0]),0));
+ const used=[...new Set([base,...changes.map(c=>c.name)])],missingTones=[...defaulted].filter(name=>used.includes(name));
+ out.tones={base,changes,definitions:Object.fromEntries(used.map(name=>[name,definitions[name]]))};
 
  out.combineReview=overlaps.map(o=>{const decision=decisions[o.id]??o.decision;return {start:o.start,end:o.end,kind:o.kind,sameString:o.sameString,kept:decision==='both'?'both':byId.get(decision.slice(5)).name,sources:o.sources.map(id=>byId.get(id).name)};});
  const report={sources:parts.map(a=>a.name),notes:out.notes.length,chords:out.chords.length,dropped:dropped.size,overlaps:overlaps.length,toneChanges:changes.length,tones:used,missingTones};

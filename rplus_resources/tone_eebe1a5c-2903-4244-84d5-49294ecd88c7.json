@@ -1,0 +1,81 @@
+{
+  "toneId": "eebe1a5c-2903-4244-84d5-49294ecd88c7",
+  "approvalStatus": "Approved",
+  "toneData": {
+    "Key": "BassWR",
+    "Name": "BassWR",
+    "Volume": -18.0,
+    "GearList": {
+      "Amp": {
+        "Key": "Bass_Amp_CH300B",
+        "Type": "Amps",
+        "SlotName": "Amp",
+        "SlotIndex": 0,
+        "KnobValues": {
+          "Bass_Amp_CH300B_Mid": 3.0,
+          "Bass_Amp_CH300B_Bass": 2.0,
+          "Bass_Amp_CH300B_Gain": 9.0,
+          "Bass_Amp_CH300B_Treble": 3.0,
+          "Bass_Amp_CH300B_Enhance": 42.0,
+          "Bass_Amp_CH300B_MidFreq": 720.0
+        }
+      },
+      "Rack1": {
+        "Key": "Rack_StudioEQ",
+        "Type": "Racks",
+        "SlotName": "Rack1",
+        "SlotIndex": 0,
+        "KnobValues": {
+          "Rack_StudioEQ_Bass": 1.0,
+          "Rack_StudioEQ_HiMid": 1.0,
+          "Rack_StudioEQ_LoMid": -3.0,
+          "Rack_StudioEQ_HiMidQ": 0.0,
+          "Rack_StudioEQ_LoMidQ": 1.0,
+          "Rack_StudioEQ_Treble": 1.0,
+          "Rack_StudioEQ_BassFreq": 440.0,
+          "Rack_StudioEQ_HiMidFreq": 0.800000011920929,
+          "Rack_StudioEQ_LoMidFreq": 160.0,
+          "Rack_StudioEQ_TrebleFreq": 2.200000047683716
+        }
+      },
+      "Cabinet": {
+        "Key": "Bass_Cab_BT212BC_Tube_Cone",
+        "Type": "Cabinets",
+        "SlotName": "Cabinet",
+        "SlotIndex": 0
+      },
+      "PostPedal1": {
+        "Key": "Bass_Pedal_MBComp",
+        "Type": "Pedals",
+        "SlotName": "PostPedal1",
+        "SlotIndex": 0,
+        "KnobValues": {
+          "Bass_Pedal_MBComp_Rate": 96.0,
+          "Bass_Pedal_MBComp_Filter": 360.0,
+          "Bass_Pedal_MBComp_Compress": 62.0
+        }
+      }
+    },
+    "IsCustom": true,
+    "SortOrder": 33.0,
+    "ToneLowUID": "9E59A0FC-A805-42A9-A516-305761D962E2",
+    "toneTagIds": [
+      "5FC0497E-57F2-E280-57BB-B5E21D010000",
+      "5FC0497E-57F2-E280-D0E2-7F40A7000000"
+    ],
+    "Instruments": [
+      "Guitar",
+      "Bass"
+    ],
+    "ToneLeadUID": "2DFE7A8C-3197-4B19-B295-7ACC8E45E5C9",
+    "ToneMainUID": "EEBE1A5C-2903-4244-84D5-49294ECD88C7",
+    "ToneVariant": "Main",
+    "description": "6090C42E-A02E-8E32-DED1-3E2C14010000",
+    "NameSeparator": " - ",
+    "LocalizedNameId": "5FBF6045-57F2-E280-B4EC-289D26020000",
+    "ToneDescriptors": [
+      "5FC0497E-57F2-E280-D0E2-7F40A7000000"
+    ]
+  },
+  "fbrToneData": null
+}

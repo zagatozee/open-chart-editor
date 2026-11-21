@@ -25,6 +25,16 @@ except ImportError:
 SCHEMAS=Path(r'I:\Dev\freedBack\feedback-feedpak-spec\schemas')
 
 
+class FeedPakToneKeyImportTests(unittest.TestCase):
+    def test_rocksmith_key_and_name_definitions_follow_timeline_names(self):
+        source={'tones':{'base':'Dist','changes':[{'t':1,'name':'Solo'}],
+                         'definitions':[{'Key':'Dist','Name':'Dist','GearList':{'Amp':{'Key':'Amp_A'}}},
+                                        {'Key':'Solo','Name':'Solo','GearList':{'Amp':{'Key':'Amp_B'}}}]}}
+        arranged=p._arrangement(source,{'id':'lead','name':'Lead','type':'guitar','tuning':[0]*6},0)
+        self.assertEqual(set(arranged['tones']['definitions']),{'Dist','Solo'})
+        self.assertEqual(arranged['tones']['definitions']['Solo']['GearList']['Amp']['Key'],'Amp_B')
+
+
 def original_png(width=16,height=16,color=(17,101,199)):
     def chunk(kind,payload):
         return struct.pack('>I',len(payload))+kind+payload+struct.pack('>I',zlib.crc32(kind+payload)&0xffffffff)

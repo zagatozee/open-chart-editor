@@ -105,7 +105,14 @@ FeedBack integration
   Highway region Edit continues to use the host-selected legacy editor.
 
 Output targets in 0.11
-  Save As offers three main handoffs, each with ZIP/file or folder delivery:
+  Save As offers these handoffs, each with ZIP/file or folder delivery:
+  - R+ local CDLC folder: native chart XML, referenced native gear tone JSON,
+    bridge manifest and full/preview WEM audio. If the project owns WAV, Ogg,
+    MP3 or another FFmpeg-readable mix, OCE can encode both WEM files when
+    FFmpeg and the optional local encoder are installed. Build the encoder with
+    cargo build --release --manifest-path tools/rplus-wem-encoder/Cargo.toml
+    or point OCE_RPLUS_WEM_ENCODER at its executable. Existing WEM files may
+    also be selected in Save As. Game playback still needs a managed test.
   - DLC Builder project: selected six-string guitar/four-string bass XML (seven-string
     guitar in the RS7X layout; see docs/rs7x-export.md) and
     vocals, backing audio, cover, tone definitions, a DLC Builder .rs2dlc

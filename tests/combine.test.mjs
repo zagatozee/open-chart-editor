@@ -66,3 +66,19 @@ test('keeping both parts: refused for clashes, sustains trimmed otherwise', () =
  assert.equal(+out.notes.find(n=>n.time===10).sustain.toFixed(3),.49,'rhythm sustain stops before the lead note on the same string');
  assert.deepEqual(out.tones.changes.map(c=>[c.time,c.name]),[[13,'Lead']],'no tone switching inside the kept-both overlap; one switch for the later lead chord');
 });
+
+test('combining preserves source switches and separates equal names with different gear',()=>{
+ const p=makeProject();p.duration=8;
+ const a=makeArrangement('guitar'),b=makeArrangement('guitar');a.name='A';b.name='B';
+ a.notes=[makeNote(a,1,0,3,.1),makeNote(a,2,0,3,.1),makeNote(a,3,0,3,.1)];
+ b.notes=[makeNote(b,5,0,5,.1)];
+ const tone=(key)=>({Key:'same',Name:'Shared',Volume:-12,GearList:{Amp:{Key:key,Type:'Amps',KnobValues:{}}}});
+ a.tones={base:'Shared',changes:[{time:1.5,name:'Other'},{time:2.5,name:'Shared'}],definitions:{Shared:tone('amp-a'),Other:tone('amp-other')}};
+ b.tones={base:'Shared',changes:[],definitions:{Shared:tone('amp-b')}};
+ p.arrangements=[a,b];
+ const {arrangement:out}=combineArrangements(p,[a.id,b.id]);
+ assert.deepEqual(out.tones.changes.map(c=>c.time),[1.5,2.5,4.5]);
+ assert.deepEqual(out.tones.changes.map(c=>out.tones.definitions[c.name].GearList.Amp.Key),['amp-other','amp-a','amp-b']);
+ assert.equal(out.tones.definitions[out.tones.base].GearList.Amp.Key,'amp-a');
+ assert.equal(Object.keys(out.tones.definitions).length,3);
+});

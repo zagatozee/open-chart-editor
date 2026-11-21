@@ -1,0 +1,181 @@
+import base64
+import io
+import json
+from pathlib import Path
+import sys
+import unittest
+import xml.etree.ElementTree as ET
+from PIL import Image
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import export_targets
+import pack_io
+
+
+WEM = b'RIFF' + b'\x18\x00\x00\x00' + b'WAVEfmt ' + b'\x10\x00\x00\x00' + b'\xff\xff' + b'\x00' * 10
+
+
+def project():
+    definitions = {f'T{i}': {'Key': f'Source{i}', 'Name': 'Shared' if i in (0, 1) else f'Tone{i}',
+                              'Volume': -12, 'GearList': {'Amp': {'Key': 'Amp_TW26', 'Type': 'Amps',
+                                                                   'KnobValues': {'Amp_TW26_Gain': 40 + i},
+                                                                   'Bypass': i == 2}}} for i in range(30)}
+    return {'version': 1, 'title': 'Thirty', 'artist': 'Various Artists', 'album': 'Test', 'year': 2026,
+            'duration': 20, 'beats': [{'time': i * .5, 'measure': i // 4 + 1 if i % 4 == 0 else -1} for i in range(41)],
+            'sections': [], 'arrangements': [{'id': 'lead', 'name': 'Lead', 'type': 'guitar', 'role': 'lead',
+                'stringCount': 6, 'tuning': [0] * 6, 'basePitches': [40, 45, 50, 55, 59, 64], 'capo': 0,
+                'notes': [{'id': 'n', 'time': 1, 'string': 0, 'fret': 3, 'sustain': .2, 'techniques': {}}],
+                'chords': [], 'chord_templates': [], 'anchors': [{'time': 0, 'fret': 3, 'width': 4}],
+                'handshapes': [], 'phrases': [{'time': 0, 'name': 'P'}],
+                'tones': {'base': 'T0', 'changes': [{'time': i / 2, 'name': f'T{i}'} for i in range(1, 30)],
+                          'definitions': definitions}}],
+            '_pack': {'manifest': {'stems': [{'id': 'full', 'file': 'audio/full.wem', 'default': True}]},
+                      'entries': {'audio/full.wem': base64.b64encode(WEM).decode()}}}
+
+
+class RPlusLocalTests(unittest.TestCase):
+    def test_rplus_art_is_decodable_jpeg_with_matching_manifest_path(self):
+        for embedded in (False, True):
+            with self.subTest(embedded=embedded):
+                source = project()
+                if embedded:
+                    source['cover'] = {'name': 'source.png',
+                                       'data': base64.b64encode(export_targets._original_cover()).decode()}
+                tree, _ = export_targets.rplus_local_folder(source, full_wem=WEM, preview_wem=WEM)
+                manifest = json.loads(tree.entries['manifest.json'])
+                art = manifest['songs'][0]['art']
+                self.assertEqual(art, 'album-art.jpg')
+                self.assertNotIn('album-art.png', tree.entries)
+                jpeg = tree.entries[art]
+                self.assertTrue(jpeg.startswith(b'\xff\xd8\xff'))
+                with Image.open(io.BytesIO(jpeg)) as decoded:
+                    decoded.load()
+                    self.assertEqual((decoded.format, decoded.size), ('JPEG', (256, 256)))
+
+    def test_rplus_chord_children_use_their_parent_onset(self):
+        source = project()
+        arr = source['arrangements'][0]
+        arr['tones'] = {'base': 'T0', 'changes': [],
+                        'definitions': {'T0': arr['tones']['definitions']['T0']}}
+        arr['chord_templates'] = [{'name': 'Open', 'frets': [0, 0, -1, -1, -1, -1],
+                                   'fingers': [-1] * 6}]
+        arr['chords'] = [{'time': 3.125, 'chord_id': 0,
+                          'notes': [{'string': string, 'fret': 0, 'sustain': .5,
+                                     'techniques': {}} for string in (0, 1)]}]
+        stock = ET.fromstring(pack_io.save_xml(source, 'lead'))
+        self.assertTrue(all(child.get('time') is None for child in
+                            stock.findall('./levels/level/chords/chord/chordNote')))
+        tree, _ = export_targets.rplus_local_folder(source, full_wem=WEM, preview_wem=WEM)
+        manifest = json.loads(tree.entries['manifest.json'])
+        chart_path = manifest['songs'][0]['arrangements'][0]['chart']
+        chart = ET.fromstring(tree.entries[chart_path])
+        chord = chart.find('./levels/level/chords/chord')
+        self.assertEqual(len(chord.findall('chordNote')), 2)
+        self.assertTrue(all(child.get('time') == chord.get('time') for child in chord.findall('chordNote')))
+        self.assertEqual(chart.find('./chordTemplates/chordTemplate').get('refId'),
+                         'Open_00XXXX_XXXXXX')
+        self.assertEqual(chord.get('refId'), 'Open_00XXXX_XXXXXX')
+
+    def test_fretted_chord_without_authored_fingers_is_rejected(self):
+        source = project()
+        arr = source['arrangements'][0]
+        arr['tones'] = {'base': 'T0', 'changes': [],
+                        'definitions': {'T0': arr['tones']['definitions']['T0']}}
+        arr['chord_templates'] = [{'name': 'Fifth', 'frets': [3, 5, -1, -1, -1, -1],
+                                   'fingers': [-1] * 6}]
+        arr['chords'] = [{'time': 3.125, 'chord_id': 0,
+                          'notes': [{'string': string, 'fret': fret, 'sustain': .5,
+                                     'techniques': {}} for string, fret in ((0, 3), (1, 5))]}]
+        with self.assertRaisesRegex(pack_io.ProjectError, 'Positive-fret chord fingering is incomplete'):
+            export_targets.rplus_local_folder(source, full_wem=WEM, preview_wem=WEM)
+
+    def test_native_rplus_writer_accepts_six_string_bass_without_weakening_stock_xml(self):
+        source = project()
+        arr = source['arrangements'][0]
+        arr.update(type='bass', role='bass', stringCount=6, basePitches=[23, 28, 33, 38, 43, 48])
+        with self.assertRaisesRegex(pack_io.ProjectError, 'four-string bass'):
+            pack_io.save_xml(source, 'lead')
+        root = ET.fromstring(pack_io.save_xml(source, 'lead', rplus_native=True))
+        self.assertEqual(root.find('tuning').get('string5'), '0')
+
+    def test_thirty_source_gear_tones_survive_rplus_and_feedpak(self):
+        source = project()
+        tree, report = export_targets.rplus_local_folder(source, full_wem=WEM, preview_wem=WEM)
+        self.assertEqual((report['distinctToneIds'], report['fallbackCount']), (30, 0))
+        manifest = json.loads(tree.entries['manifest.json'])
+        song = manifest['songs'][0]
+        chart = ET.fromstring(tree.entries[song['arrangements'][0]['chart']])
+        events = chart.findall('./toneIterations/toneIteration')
+        self.assertEqual((chart.get('version'), len(events), chart.find('toneIterations').get('count')), ('19', 30, '30'))
+        self.assertEqual([float(event.get('startTime')) for event in events], [i / 2 for i in range(30)])
+        self.assertEqual(set(song['arrangements'][0]['tone_ids']), set(song['tones']))
+        self.assertEqual(set(manifest['tone_files']), set(song['tones'].values()))
+        for event in events:
+            response = json.loads(tree.entries[song['tones'][event.get('toneId')]])
+            self.assertEqual(response['toneId'], event.get('toneId'))
+            self.assertTrue(response['toneData']['GearList'])
+        bypassed = json.loads(tree.entries[song['tones'][events[2].get('toneId')]])
+        self.assertIs(bypassed['toneData']['GearList']['Amp']['Bypass'], True)
+        with self.assertRaisesRegex(pack_io.ProjectError, 'at most four'):
+            pack_io.save_xml(source, 'lead')
+        restored = pack_io.load_feedpak(pack_io.save_feedpak(source))['arrangements'][0]['tones']
+        self.assertEqual(len(restored['definitions']), 30)
+        self.assertEqual([(c['time'], c['name']) for c in restored['changes']],
+                         [(c['time'], c['name']) for c in source['arrangements'][0]['tones']['changes']])
+        self.assertEqual(restored['definitions']['T2']['GearList']['Amp']['Bypass'], True)
+        loose, loose_report = export_targets.feedback_loose(source)
+        self.assertEqual(len(loose_report['legacyNativeMirrors']), 0)
+        self.assertTrue(any('full tone timeline' in warning for warning in loose_report['warnings']))
+        loose_restored = pack_io.load_feedpak(loose.zip_bytes())['arrangements'][0]['tones']
+        self.assertEqual(len(loose_restored['definitions']), 30)
+
+    def test_audio_gate_rejects_renamed_pcm_and_missing_preview(self):
+        source = project()
+        with self.assertRaisesRegex(pack_io.ProjectError, 'Wwise Vorbis WEM'):
+            export_targets.rplus_local_folder(source, full_wem=b'RIFF1234WAVEfmt ' + b'\x00' * 20, preview_wem=WEM)
+        with self.assertRaisesRegex(pack_io.ProjectError, 'preview WEM'):
+            export_targets.rplus_local_folder(source)
+
+    def test_thirty_is_a_fixture_count_not_a_tone_cap(self):
+        source = project()
+        tones = source['arrangements'][0]['tones']
+        tones['definitions']['T30'] = {'Key': 'Source30', 'Name': 'Shared', 'Volume': -12,
+                                      'GearList': {'Amp': {'Key': 'Amp_TW26', 'Type': 'Amps',
+                                                           'KnobValues': {'Amp_TW26_Gain': 70}}}}
+        tones['changes'].append({'time': 15, 'name': 'T30'})
+        _, report = export_targets.rplus_local_folder(source, full_wem=WEM, preview_wem=WEM)
+        self.assertEqual(report['distinctToneIds'], 31)
+
+    def test_unsupported_source_gear_has_an_explicit_audited_fallback(self):
+        source = project()
+        source['arrangements'][0]['tones']['definitions']['T2']['GearList']['Amp']['Key'] = 'NotInstalled'
+        _, report = export_targets.rplus_local_folder(source, full_wem=WEM, preview_wem=WEM)
+        self.assertEqual(report['fallbackCount'], 1)
+        event = next(item for item in report['toneEvents'] if item['editorName'] == 'T2')
+        self.assertIn('NotInstalled', event['reason'])
+        self.assertEqual(event['classification'], 'retained native preset')
+        del source['arrangements'][0]['tones']['definitions']['T2']
+        with self.assertRaisesRegex(pack_io.ProjectError, 'no source gear definition'):
+            export_targets.rplus_local_folder(source, full_wem=WEM, preview_wem=WEM)
+
+    def test_http_folder_delivery_uses_the_direct_rplus_manifest(self):
+        from fastapi import FastAPI
+        from fastapi.testclient import TestClient
+        import routes
+        source = project()
+        source['_pack']['manifest']['stems'].append({'id': 'preview', 'file': 'audio/preview.wem'})
+        source['_pack']['entries']['audio/preview.wem'] = base64.b64encode(WEM).decode()
+        app = FastAPI()
+        routes.setup(app, {})
+        with TestClient(app) as client:
+            response = client.post('/api/plugins/open_chart_editor/export-rplus-local',
+                                   json={'project': source, 'delivery': 'entries'})
+        self.assertEqual(response.status_code, 200, response.text[:500])
+        paths = {entry['path'] for entry in response.json()['entries']}
+        self.assertIn('manifest.json', paths)
+        self.assertIn('full.wem', paths)
+        self.assertEqual(sum(path.startswith('tones/tone_') for path in paths), 30)
+
+
+if __name__ == '__main__':
+    unittest.main()

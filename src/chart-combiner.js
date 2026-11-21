@@ -214,7 +214,15 @@ export function buildCombinedProject(clips,{padding=1,fadeIn=0.5,fadeOut=0.5,sil
    if(compat.status==='transpose'){
     const transposed=transposeClipboard(region,compat.semitones);
     if(!fitsFretRange(transposed,destArr)){
-     warnings.push(`"${sourceArr.name}" from ${clip.label} could not be safely retuned (frets would go out of range); imported as-is - check it against "${destArr.name}"'s tuning.`);
+     const fretKey=key+':fret:'+sourceArr.id+':'+sourceArr.tuning.join(',')+':'+(sourceArr.capo||0);
+     let sourceTuned=destinations.get(fretKey)?.arr;
+     if(!sourceTuned){
+      sourceTuned={...clone(sourceArr),id:uid(),name:sourceArr.name+' (source tuning)',notes:[],chords:[],chord_templates:[],anchors:[],handshapes:[],phrases:[],tones:{base:sourceArr.tones?.base||'Clean',changes:[],definitions:{}}};
+      project.arrangements.push(sourceTuned);destinations.set(fretKey,{arr:sourceTuned});
+     }
+     destArr=sourceTuned;
+     compat={status:'match',semitones:0};
+     warnings.push(`"${sourceArr.name}" from ${clip.label} could not be safely retuned (frets would go out of range); placed on its own source-tuned track.`);
     }
    }
    placeArrangementClip(project,destArr,region,placedAt,{semitones:compat.status==='transpose'?compat.semitones:0,includeMarkers:!markersApplied});
@@ -224,6 +232,10 @@ export function buildCombinedProject(clips,{padding=1,fadeIn=0.5,fadeOut=0.5,sil
   cursor=placedAt+(clip.end-start);
   audioClips.push({buffer,start,end:clip.end,padBefore,fadeIn:clipIndex===0?0:fadeIn,fadeOut:clipIndex===clips.length-1?0:fadeOut});
  });
+ for(const arr of project.arrangements){
+  const first=arr.tones?.changes?.[0];
+  if(first?.time===0){arr.tones.base=first.name;arr.tones.changes.shift();}
+ }
  project.sections.sort((a,b)=>a.start_time-b.start_time);
  project.duration=cursor;
  if(decodedAudio&&!audioClips.every(c=>c.buffer))warnings.push('One or more source songs had no backing audio to splice; the combined project was built without backing audio.');

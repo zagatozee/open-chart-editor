@@ -21,7 +21,7 @@ from pathlib import Path, PurePosixPath
 from xml.etree import ElementTree as ET
 
 try:
-    from . import pack_io, rplus_io, rs7x, eof_io, charter_io
+    from . import pack_io, rplus_io, rplus_local, rs7x, eof_io, charter_io
 except ImportError:
     import pack_io
     try:
@@ -38,6 +38,7 @@ except ImportError:
         _rplus_spec=importlib.util.spec_from_file_location('open_chart_editor_rplus_io',Path(__file__).with_name('rplus_io.py'))
         rplus_io=importlib.util.module_from_spec(_rplus_spec)
         _rplus_spec.loader.exec_module(rplus_io)
+    import rplus_local
     try:
         import eof_io
     except ImportError:
@@ -246,7 +247,11 @@ def feedback_loose(project, *, audio=None, normalized_wav=None, flat_mp3=None):
         if not row['compatible']:continue
         arr=next(a for a in work['arrangements'] if a['id']==row['id'])
         role=pack_io.arrangement_role(arr);path=f'{index:02d}_{role}.xml'
-        root=ET.fromstring(pack_io.save_xml(copy.deepcopy(work),arr['id']))
+        try:
+            root=ET.fromstring(pack_io.save_xml(copy.deepcopy(work),arr['id']))
+        except pack_io.ProjectError as exc:
+            notes.append(f"{arr.get('name',role.title())}: no optional RS2014 XML mirror ({exc}); the full tone timeline remains in the typed FeedBack performance.")
+            continue
         _native_source_xml(root,role,arr.get('priority') or 'main')
         put(path,ET.tostring(root,encoding='utf-8',xml_declaration=True))
         mirrors.append({'type':role,'name':arr.get('name',role.title()),'file':path})
@@ -572,6 +577,15 @@ def rplus_folder(project):
     tree=EntryTree()
     for path,data in files.items():tree.add(path,data)
     return tree,report
+
+
+def rplus_local_folder(project, *, full_wem=None, preview_wem=None):
+    """Self-contained R+ local-library folder, with an independent bridge manifest."""
+    files, report = rplus_local.export(project, full_wem=full_wem, preview_wem=preview_wem)
+    tree = EntryTree()
+    for path, data in files.items():
+        tree.add(path, data)
+    return tree, report
 
 
 def _original_cover():

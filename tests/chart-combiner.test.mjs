@@ -113,6 +113,16 @@ test('buildCombinedProject: three clips with three distinct tones all survive, t
  assert.deepEqual(project.sections.map(s=>s.name),['A - Full song','B - Full song','C - Full song']);
 });
 
+test('combined clips start with the source tone active at the cut and retain distinct same-name gear',()=>{
+ const make=(amp,second=false)=>{const p=makeProject(),a=makeArrangement('guitar');p.duration=8;p.sections=[];a.name='Lead';a.notes=[makeNote(a,3,0,3,.1),makeNote(a,6,0,5,.1)];a.tones={base:'Shared',changes:second?[]:[{time:2,name:'Boost'},{time:5,name:'Shared'}],definitions:{Shared:{Key:'shared',Name:'Shared',Volume:-12,GearList:{Amp:{Key:amp,Type:'Amps',KnobValues:{}}}},Boost:{Key:'boost',Name:'Boost',Volume:-12,GearList:{Amp:{Key:'boost-amp',Type:'Amps',KnobValues:{}}}}}};p.arrangements=[a];return p;};
+ const first=make('amp-one'),second=make('amp-two',true);
+ const {project}=buildCombinedProject([{sourceProject:first,label:'First',start:3,end:7},{sourceProject:second,label:'Second',start:3,end:7}],{padding:1});
+ const tones=project.arrangements[0].tones;
+ assert.equal(tones.base,'Boost');
+ assert.deepEqual(tones.changes.map(c=>[c.time,tones.definitions[c.name].GearList.Amp.Key]),[[2,'amp-one'],[5,'amp-two']]);
+ assert.equal(Object.keys(tones.definitions).length,3);
+});
+
 test('buildCombinedProject: a differently-tuned source gets its own destination track with a warning, not mixed in',()=>{
  const main=makeProject();main.duration=2;main.sections=[];
  const mainLead=makeArrangement('guitar');mainLead.name='Lead';mainLead.notes=[makeNote(mainLead,0,0,3,.25)];
@@ -127,6 +137,25 @@ test('buildCombinedProject: a differently-tuned source gets its own destination 
  assert.equal(project.arrangements.length,2);
  assert.ok(project.arrangements.some(a=>a.name.includes('alt tuning')));
  assert.ok(warnings.some(w=>w.includes('different tuning')));
+});
+
+test('combined clip keeps its source tuning when transposition would exceed fret 24',()=>{
+ const main=makeProject();main.duration=2;main.sections=[];
+ const mainLead=makeArrangement('guitar');mainLead.name='Lead';mainLead.notes=[makeNote(mainLead,0,0,3,.25)];
+ main.arrangements=[mainLead];
+ const high=makeProject();high.duration=2;high.sections=[];
+ const highLead=makeArrangement('guitar');highLead.name='Lead';highLead.tuning=[2,2,2,2,2,2];highLead.notes=[makeNote(highLead,0,0,23,.25)];
+ high.arrangements=[highLead];
+ const {project,warnings}=buildCombinedProject([
+  {sourceProject:main,label:'Main',start:0,end:2},
+  {sourceProject:high,label:'High',start:0,end:2},
+ ],{padding:0,fadeIn:0,fadeOut:0});
+ const sourceTuned=project.arrangements.find(a=>a.name==='Lead (source tuning)');
+ assert.ok(sourceTuned);
+ assert.deepEqual(sourceTuned.tuning,[2,2,2,2,2,2]);
+ assert.equal(sourceTuned.notes[0].fret,23);
+ assert.equal(project.arrangements.find(a=>a.name==='Lead').notes.length,1);
+ assert.ok(warnings.some(w=>w.includes('source-tuned track')));
 });
 
 test('categoryForArrangement matches the folder-browser panel\'s own six categories',()=>{

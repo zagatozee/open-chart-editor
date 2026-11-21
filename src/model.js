@@ -53,6 +53,31 @@ export function normalizeProject(raw) {
     for(const key of ['notes','chords','chord_templates','anchors','handshapes','phrases','toneChanges']) a[key] ||= [];
     for(const content of [a,...a.difficulties||[]]){const ids=new Set();for(const n of [...content.notes||[],...(content.chords||[]).flatMap(c=>c.notes||[])]){if(!n.id||ids.has(n.id))n.id=uid();ids.add(n.id);n.techniques ||= {};n.sustain ??= 0;}}
     a.tones ||= {base:'Clean',changes:[],definitions:{}};a.tones.changes ||= [];a.tones.definitions ||= {};
+    // A legacy combined clip can leave its source default as the base even
+    // though an explicit switch at zero is the tone heard for the whole song.
+    const firstTone=a.tones.changes[0];
+    if(firstTone?.time===0&&typeof firstTone.name==='string'&&firstTone.name&&
+       !Object.hasOwn(a.tones.definitions,a.tones.base)){
+      a.tones.base=firstTone.name;
+      a.tones.changes.shift();
+    }
+    // Older FeedPak imports stored Rocksmith Key/Name definitions as "Tone N".
+    // Several such sources can be pasted into one arrangement. Repair only a
+    // timeline name with exactly one distinct retained definition; otherwise
+    // keep the missing-definition warning rather than guess between gear rigs.
+    const definitions=a.tones.definitions;
+    if(definitions&&typeof definitions==='object'&&!Array.isArray(definitions)){
+      const used=new Set([a.tones.base,...a.tones.changes.map(change=>change.name)]);
+      for(const name of used){
+        if(typeof name!=='string'||!name||Object.hasOwn(definitions,name))continue;
+        const candidates=Object.entries(definitions).filter(([label,definition])=>
+          /^Tone \d+(?: copy \d+)?$/.test(label)&&definition&&typeof definition==='object'&&!Array.isArray(definition)&&
+          (definition.name||definition.Key||definition.Name||definition.id)===name);
+        if(!candidates.length||new Set(candidates.map(([,definition])=>JSON.stringify(definition))).size!==1)continue;
+        definitions[name]=candidates[0][1];
+        for(const [label] of candidates)delete definitions[label];
+      }
+    }
   }
   if(!Number.isFinite(p.duration)||p.duration<0){p.duration=p.beats.at(-1).time;for(const a of p.arrangements)for(const n of [...a.notes,...a.chords.flatMap(c=>c.notes||[])])p.duration=Math.max(p.duration,n.time+(n.sustain||0));}
   if(p.vocals!==undefined){if(!Array.isArray(p.vocals))throw Error('Vocals must be an array');const ids=new Set();for(const row of p.vocals){if(!row||typeof row!=='object'||Array.isArray(row))throw Error('Each vocal syllable must be an object');if(typeof row.id!=='string'||!row.id||ids.has(row.id))row.id=uid();ids.add(row.id);row.length??=0;}}

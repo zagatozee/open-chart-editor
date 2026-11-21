@@ -14,6 +14,15 @@ const codes = (p,target) => findChartIssues(p,target).map(issue=>issue.code);
 const issuesWith = (p,code) => findChartIssues(p).filter(issue=>issue.code===code);
 const template = (frets=[3,3,-1,-1,-1,-1],fingers=[1,1,-1,-1,-1,-1]) => ({name:'Original chord',frets,fingers});
 
+test('ambiguous retained Rocksmith gear is flagged without choosing a same-name substitute',()=>{
+ const p=chart(),a=p.arrangements[0];a.tones={base:'Dist',changes:[],definitions:{
+  'Tone 0':{Key:'Dist',GearList:{Amp:{Key:'Amp_A'}}},
+  'Tone 0 copy 2':{Key:'Dist',GearList:{Amp:{Key:'Amp_B'}}}
+ }};
+ assert.ok(codes(p).includes('tone.definitionAmbiguous'));
+ assert.ok(!codes(p).includes('tone.definitionMissing'));
+});
+
 test('valid original fretted, keys, drums and extended Feedpak charts stay valid without mutation',()=>{
   for(const [kind,count] of [['guitar',8],['bass',5],['keys',6],['drums',6]]) {
     const p=chart(kind,count),a=p.arrangements[0];
@@ -137,7 +146,7 @@ test('link-next tolerates millisecond rounding from chart XML',()=>{
 test('tones validate used names, slot allocation, missing/native definitions and stock count',()=>{
   const p=chart(),a=p.arrangements[0];a.tones={base:'A',slots:['A'],definitions:{A:nativeTone(),B:nativeTone()},changes:[{time:4,name:'B'},{time:4,name:'C'},{time:3,name:'D'},{time:6,name:'E'}]};
   const feed=new Set(codes(p));for(const code of ['tone.duplicateChange','tone.order','tone.unallocated','tone.definitionMissing'])assert.ok(feed.has(code),code);
-  assert.ok(!feed.has('tone.stockLimit'));assert.ok(codes(p,'cdlc').includes('tone.stockLimit'));
+  assert.ok(!feed.has('tone.stockLimit'));assert.ok(codes(p,'cdlc').includes('tone.stockLimit'));assert.ok(codes(p,'rs2014_sources').includes('tone.stockLimit'));assert.ok(!codes(p,'rplus_folder').includes('tone.stockLimit'));
   assert.ok(findChartIssues(p,'cdlc').filter(x=>x.code==='tone.definitionMissing').every(x=>x.severity==='error'));
 });
 

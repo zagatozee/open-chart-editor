@@ -1,0 +1,84 @@
+{
+  "toneId": "53334450-e601-66e7-886c-6a1d8a582c96",
+  "approvalStatus": "Approved",
+  "toneData": {
+    "Key": "UKCrunchWah",
+    "Name": "UKCrunchWah",
+    "Volume": -21.5,
+    "GearList": {
+      "Amp": {
+        "Key": "Amp_MarshallDSL100H",
+        "Type": "Amps",
+        "SlotName": "Amp",
+        "SlotIndex": 0,
+        "KnobValues": {
+          "Amp_MarshallDSL100H_Mid": 96.0,
+          "Amp_MarshallDSL100H_Res": 85.0,
+          "Amp_MarshallDSL100H_Bass": 66.0,
+          "Amp_MarshallDSL100H_Gain": 90.82119750976562,
+          "Amp_MarshallDSL100H_Pres": 22.635799407958984,
+          "Amp_MarshallDSL100H_Treble": 56.07279968261719
+        }
+      },
+      "Rack2": {
+        "Key": "Rack_StudioEQ",
+        "Type": "Racks",
+        "SlotName": "Rack2",
+        "SlotIndex": 1,
+        "KnobValues": {
+          "Rack_StudioEQ_Bass": 1.0,
+          "Rack_StudioEQ_HiMid": 3.6992499828338623,
+          "Rack_StudioEQ_LoMid": 0.0,
+          "Rack_StudioEQ_HiMidQ": 0.5338349938392639,
+          "Rack_StudioEQ_LoMidQ": 1.0,
+          "Rack_StudioEQ_Treble": -2.796989917755127,
+          "Rack_StudioEQ_BassFreq": 480.0,
+          "Rack_StudioEQ_HiMidFreq": 2.586469888687134,
+          "Rack_StudioEQ_LoMidFreq": 160.0,
+          "Rack_StudioEQ_TrebleFreq": 2.676690101623535
+        }
+      },
+      "Cabinet": {
+        "Key": "Cab_Marshall1960a_57_Edge",
+        "Type": "Cabinets",
+        "SlotName": "Cabinet",
+        "SlotIndex": 0
+      },
+      "PrePedal1": {
+        "Key": "Pedal_UKWah",
+        "Type": "Pedals",
+        "SlotName": "PrePedal1",
+        "SlotIndex": 0,
+        "KnobValues": {
+          "Pedal_UKWah_Auto": 1.0,
+          "Pedal_UKWah_Sens": 74.76470184326172,
+          "Pedal_UKWah_Pedal": 50.5,
+          "Pedal_UKWah_Speed": 85.0
+        }
+      }
+    },
+    "IsCustom": true,
+    "SortOrder": 0.0,
+    "ToneLowUID": "4D3E319B-11BC-B286-6E22-4C2FA26C388E",
+    "toneTagIds": [
+      "5FC0497E-57F2-E280-0F4F-ECB434010000",
+      "5FC0497E-57F2-E280-C6EB-310EB2000000",
+      "5FC0497E-57F2-E280-BD7C-7C88BA000000"
+    ],
+    "Instruments": [
+      "Guitar",
+      "Bass"
+    ],
+    "ToneLeadUID": "E1EE2A52-6E53-85D7-2BB7-EDD1D37F7010",
+    "ToneMainUID": "53334450-E601-66E7-886C-6A1D8A582C96",
+    "ToneVariant": "Main",
+    "description": "6090C33E-A02E-8E32-FA0F-097FE6000000",
+    "NameSeparator": " - ",
+    "LocalizedNameId": "603EDCA9-11C0-F0ED-1AA0-3D6324000000",
+    "ToneDescriptors": [
+      "5FC0497E-57F2-E280-C88C-E3EDC2000000",
+      "5FC0497E-57F2-E280-8BE8-176ACE000000"
+    ]
+  },
+  "fbrToneData": null
+}

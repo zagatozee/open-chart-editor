@@ -42,7 +42,7 @@ authors: bundled in assets/feedpak-schemas/ with their license
 (assets/feedpak-schemas/LICENSE-CODE.txt) and source hashes (PROVENANCE.json).
 
 Python runtime dependencies: FastAPI, Uvicorn, python-multipart, PyYAML,
-jsonschema (FeedBack installs it from requirements.txt). Optional verification
+jsonschema, Pillow (FeedBack installs them from requirements.txt). Optional verification
 dependencies: pytest, Playwright/Chromium. These are supplied by the local
 environment and are not copied into the plugin or source tree.
 
@@ -80,11 +80,19 @@ run against a local FeedBack install rather than the bundled copy above (run in
 an isolated subprocess, PyGuitarPro for GP3-5); optionally a local gp-to-feedpak
 checkout for import assistance. .NET SDK is an external tool.
 
+The optional R+ WEM encoder build in tools/rplus-wem-encoder uses wem-audio
+(AGPL-3.0-or-later, Copyright (c) 2026 ed1th), pinned to upstream commit
+baedecaeb3d19d7ae58e584fbc40ddf626996f8e. Its source is available at
+https://github.com/LambdaEd1th/wem-audio. The encoder binary is built locally;
+it is not bundled with the OCE plugin or standalone application.
+
 Format interoperability: R+ (Rocksmith+) song folder XML, metadata.json and tone
 references, and the R+ Workshop .rsw layout, were worked out to let this
-independent editor open and write those formats. The repository contains
-original code and format descriptions only: no decompiled code, game assets,
-charts, audio or R+ Workshop project data. One R+ keyboard tone preset
+independent editor open and write those formats. The repository contains no
+decompiled code, charts, audio or R+ Workshop project data. The direct local
+CDLC exporter includes an installed-gear contract inventory and eight small
+retained native tone response JSON samples from a local R+ installation for
+explicit fallback; see rplus_resources/README.md. One R+ keyboard tone preset
 identifier (grand piano) is included so written keyboard charts reference a
 real preset. Chord-name rankings use counts measured over locally downloaded
 charts; no chart content is included.

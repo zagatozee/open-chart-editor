@@ -21,6 +21,7 @@ import wave
 import math
 import zipfile
 import logging
+import sys
 from concurrent.futures import ThreadPoolExecutor
 
 from fastapi import File, Form, HTTPException, UploadFile, WebSocket, WebSocketDisconnect
@@ -29,9 +30,13 @@ from fastapi.responses import FileResponse, Response
 try:
     from . import pack_io
 except ImportError:
-    _spec = importlib.util.spec_from_file_location('open_chart_editor_pack_io', Path(__file__).with_name('pack_io.py'))
-    pack_io = importlib.util.module_from_spec(_spec)
-    _spec.loader.exec_module(pack_io)
+    _existing=sys.modules.get('pack_io')
+    if _existing is not None and Path(getattr(_existing,'__file__','')).resolve()==Path(__file__).with_name('pack_io.py').resolve():
+        pack_io=_existing
+    else:
+        _spec = importlib.util.spec_from_file_location('open_chart_editor_pack_io', Path(__file__).with_name('pack_io.py'))
+        pack_io = importlib.util.module_from_spec(_spec)
+        _spec.loader.exec_module(pack_io)
 
 try:
     from . import library_source
@@ -43,17 +48,25 @@ except ImportError:
 try:
     from . import export_targets
 except ImportError:
-    import sys
-    _exports_spec=importlib.util.spec_from_file_location('open_chart_editor_export_targets',Path(__file__).with_name('export_targets.py'))
-    export_targets=importlib.util.module_from_spec(_exports_spec)
-    # Standalone fallback shares the already loaded pack_io; no duplicate backend.
-    _previous_pack=sys.modules.get('pack_io')
-    sys.modules['pack_io']=pack_io
-    try:
-        _exports_spec.loader.exec_module(export_targets)
-    finally:
-        if _previous_pack is None:sys.modules.pop('pack_io',None)
-        else:sys.modules['pack_io']=_previous_pack
+    _existing=sys.modules.get('export_targets')
+    if _existing is not None and Path(getattr(_existing,'__file__','')).resolve()==Path(__file__).with_name('export_targets.py').resolve():
+        export_targets=_existing
+    else:
+        _exports_spec=importlib.util.spec_from_file_location('open_chart_editor_export_targets',Path(__file__).with_name('export_targets.py'))
+        export_targets=importlib.util.module_from_spec(_exports_spec)
+        # Standalone fallback shares the already loaded pack_io; no duplicate backend.
+        _previous_pack=sys.modules.get('pack_io')
+        sys.modules['pack_io']=pack_io
+        try:
+            _exports_spec.loader.exec_module(export_targets)
+        finally:
+            if _previous_pack is None:sys.modules.pop('pack_io',None)
+            else:sys.modules['pack_io']=_previous_pack
+
+try:
+    from . import rplus_wem
+except ImportError:
+    import rplus_wem
 
 try:
     from . import folder_io
@@ -545,6 +558,61 @@ def setup(app, context=None):
             from urllib.parse import quote
             name=''.join(c if c.isalnum() or c in ' .-_' else '_' for c in str(project.get('title') or 'OCE'))[:100].strip('. ') or 'OCE'
             headers['Content-Disposition']="attachment; filename*=UTF-8''"+quote(name+'-rplus-charts.zip')
+            return Response(tree.zip_bytes(),media_type='application/zip',headers=headers)
+        except (pack_io.ProjectError,ValueError,TypeError,KeyError,ET.ParseError) as exc:
+            raise HTTPException(400,str(exc)) from exc
+
+    @app.post(PREFIX+'/export-rplus-local')
+    async def export_rplus_local(payload: dict):
+        try:
+            project=payload.get('project')
+            if not isinstance(project,dict):raise pack_io.ProjectError('Request requires a project object')
+            def owned_wem(field):
+                token=payload.get(field)
+                if token is None:return None
+                item=original_asset(token)
+                if item is None or item['path'].suffix.lower()!='.wem':
+                    raise pack_io.ProjectError('Select an owned WEM for '+field)
+                return item['path'].read_bytes()
+            full_wem=owned_wem('full_wem_token')
+            preview_wem=owned_wem('preview_wem_token')
+            if full_wem is None:
+                source=None
+                audio_state=project.get('audio')
+                url=audio_state.get('url','') if isinstance(audio_state,dict) else ''
+                if isinstance(url,str) and url.startswith(PREFIX+'/audio/'):
+                    item=original_asset(url.rsplit('/',1)[-1])
+                    if item is None:
+                        raise pack_io.ProjectError('Project audio expired; import it again before R+ export')
+                    source=item['path']
+                else:
+                    name,data=export_targets.source_audio(project)
+                    with tempfile.TemporaryDirectory(prefix='oce-rplus-owned-',dir=cache) as directory:
+                        source=Path(directory)/('source'+Path(name).suffix.lower())
+                        source.write_bytes(data)
+                        if source.suffix.lower()=='.wem':
+                            full_wem=data
+                        else:
+                            encoded=await asyncio.to_thread(rplus_wem.encode_pair,source,preview=preview_wem is None)
+                            full_wem=encoded[0]
+                            if preview_wem is None:preview_wem=encoded[1]
+                if full_wem is None:
+                    if source.suffix.lower()=='.wem':
+                        full_wem=source.read_bytes()
+                    else:
+                        encoded=await asyncio.to_thread(rplus_wem.encode_pair,source,preview=preview_wem is None)
+                        full_wem=encoded[0]
+                        if preview_wem is None:preview_wem=encoded[1]
+            if preview_wem is None:preview_wem=full_wem
+            tree,report=await asyncio.to_thread(export_targets.rplus_local_folder,project,
+                                                 full_wem=full_wem,
+                                                 preview_wem=preview_wem)
+            headers={'X-OCE-Export-Warnings':json.dumps(['R+ chart and tone files need a managed game playback check.']+(['Preset fallback used for '+str(report['fallbackCount'])+' tone events; review tone-audit.json.'] if report['fallbackCount'] else []),ensure_ascii=True)}
+            if payload.get('delivery')=='entries':
+                return Response(json.dumps({**tree.transport(),'manifest':report}),media_type='application/json',headers=headers)
+            from urllib.parse import quote
+            name=''.join(c if c.isalnum() or c in ' .-_' else '_' for c in str(project.get('title') or 'OCE'))[:100].strip('. ') or 'OCE'
+            headers['Content-Disposition']="attachment; filename*=UTF-8''"+quote(name+'-rplus-local.zip')
             return Response(tree.zip_bytes(),media_type='application/zip',headers=headers)
         except (pack_io.ProjectError,ValueError,TypeError,KeyError,ET.ParseError) as exc:
             raise HTTPException(400,str(exc)) from exc

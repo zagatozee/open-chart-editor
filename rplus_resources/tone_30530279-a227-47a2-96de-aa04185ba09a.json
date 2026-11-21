@@ -1,0 +1,98 @@
+{
+  "toneId": "30530279-a227-47a2-96de-aa04185ba09a",
+  "approvalStatus": "Approved",
+  "toneData": {
+    "Key": "USCleanChorus",
+    "Name": "USCleanChorus",
+    "Volume": -21.0,
+    "GearList": {
+      "Amp": {
+        "Key": "Amp_TW26",
+        "Type": "Amps",
+        "SlotName": "Amp",
+        "SlotIndex": 0,
+        "KnobValues": {
+          "Amp_TW26_Mid": 55.0,
+          "Amp_TW26_Bass": 36.0,
+          "Amp_TW26_Gain": 33.0,
+          "Amp_TW26_Pres": 79.0,
+          "Amp_TW26_Treble": 71.0
+        }
+      },
+      "Rack1": {
+        "Key": "Rack_StudioEQ",
+        "Type": "Racks",
+        "SlotName": "Rack1",
+        "SlotIndex": 0,
+        "KnobValues": {
+          "Rack_StudioEQ_Bass": -1.0,
+          "Rack_StudioEQ_HiMid": -2.0,
+          "Rack_StudioEQ_LoMid": -2.0,
+          "Rack_StudioEQ_HiMidQ": 0.0,
+          "Rack_StudioEQ_LoMidQ": 0.0,
+          "Rack_StudioEQ_Treble": 1.0,
+          "Rack_StudioEQ_BassFreq": 440.0,
+          "Rack_StudioEQ_HiMidFreq": 3.799999952316284,
+          "Rack_StudioEQ_LoMidFreq": 420.0,
+          "Rack_StudioEQ_TrebleFreq": 5.599999904632568
+        }
+      },
+      "Rack3": {
+        "Key": "Rack_StudioChorus",
+        "Type": "Racks",
+        "SlotName": "Rack3",
+        "SlotIndex": 2,
+        "KnobValues": {
+          "Rack_StudioChorus_Mix": 24.0,
+          "Rack_StudioChorus_Rate": 2.0,
+          "Rack_StudioChorus_Delay": 48.0,
+          "Rack_StudioChorus_Depth": 70.0,
+          "Rack_StudioChorus_Stereo": 44.0,
+          "Rack_StudioChorus_HiFilter": 1.0,
+          "Rack_StudioChorus_LoFilter": 80.0
+        }
+      },
+      "Cabinet": {
+        "Key": "Cab_TW112C_57_Edge",
+        "Type": "Cabinets",
+        "SlotName": "Cabinet",
+        "SlotIndex": 0
+      },
+      "PostPedal1": {
+        "Key": "Pedal_SpringReverb",
+        "Type": "Pedals",
+        "SlotName": "PostPedal1",
+        "SlotIndex": 0,
+        "KnobValues": {
+          "Pedal_SpringReverb_Mix": 29.0,
+          "Pedal_SpringReverb_Time": 77.0,
+          "Pedal_SpringReverb_Depth": 67.0
+        }
+      }
+    },
+    "IsCustom": true,
+    "SortOrder": 0.0,
+    "ToneLowUID": "2D36FA67-028C-4C34-A79C-41AC864340AB",
+    "toneTagIds": [
+      "5FC0497E-57F2-E280-CD20-1FD82C010000",
+      "5FC0497E-57F2-E280-691F-24FEB4000000",
+      "5FC0497E-57F2-E280-31A7-E23514010000",
+      "5FC0497E-57F2-E280-4EE3-9DE6B1000000"
+    ],
+    "Instruments": [
+      "Guitar",
+      "Bass"
+    ],
+    "ToneLeadUID": "B92C10DF-4A1E-48E5-9B91-2E684D8C9360",
+    "ToneMainUID": "30530279-A227-47A2-96DE-AA04185BA09A",
+    "ToneVariant": "Main",
+    "description": "6090B535-A02E-8E32-1F1C-001094000000",
+    "NameSeparator": " - ",
+    "LocalizedNameId": "5FBF6045-57F2-E280-DBF9-6FDAAD010000",
+    "ToneDescriptors": [
+      "5FC0497E-57F2-E280-691F-24FEB4000000",
+      "5FC0497E-57F2-E280-4EE3-9DE6B1000000"
+    ]
+  },
+  "fbrToneData": null
+}

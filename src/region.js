@@ -5,13 +5,17 @@ const shiftNote=(n,offset)=>({...clone(n),id:uid(),time:n.time+offset});
 const shiftChord=(c,offset)=>({...clone(c),time:c.time+offset,notes:(c.notes||[]).map(n=>shiftNote(n,offset))});
 export function copyRegion(project,arrangementId,start,end){
  check(start,end);const a=project.arrangements.find(a=>a.id===arrangementId);if(!a)throw Error('Arrangement not found');
+ const sourceChanges=[...(a.tones?.changes||[])].sort((x,y)=>x.time-y.time);
+ const active=sourceChanges.filter(change=>change.time<=start).at(-1)?.name||a.tones?.base;
+ const clippedChanges=sourceChanges.filter(change=>inRange(change.time,start,end)).map(change=>({...clone(change),time:change.time-start}));
+ if(active&&(!clippedChanges.length||clippedChanges[0].time>0))clippedChanges.unshift({time:0,name:active});
  return{kind:'oce-region',duration:end-start,sourceType:a.type,sourceStringCount:a.stringCount,
   notes:a.notes.filter(n=>inRange(n.time,start,end)).map(n=>shiftNote(n,-start)),
   chords:a.chords.filter(c=>inRange(c.time,start,end)).map(c=>shiftChord(c,-start)),
   anchors:a.anchors.filter(n=>inRange(n.time,start,end)).map(n=>({...clone(n),time:n.time-start})),
   phrases:a.phrases.filter(n=>inRange(n.time,start,end)).map(n=>({...clone(n),id:uid(),time:n.time-start})),
   handshapes:a.handshapes.filter(h=>h.start_time<end&&h.end_time>start).map(h=>({...clone(h),start_time:Math.max(start,h.start_time)-start,end_time:Math.min(end,h.end_time)-start})),
-  templates:clone(a.chord_templates),tones:{changes:(a.tones.changes||[]).filter(n=>inRange(n.time,start,end)).map(n=>({...clone(n),time:n.time-start})),definitions:clone(a.tones.definitions||{})},
+  templates:clone(a.chord_templates),tones:{changes:clippedChanges,definitions:clone(a.tones?.definitions||{})},
   sections:project.sections.filter(n=>inRange(n.start_time,start,end)).map(n=>({...clone(n),start_time:n.start_time-start})),
   vocals:(project.vocals||[]).filter(n=>inRange(n.time,start,end)).map(n=>({...clone(n),id:uid(),time:n.time-start}))};
 }

@@ -1,0 +1,110 @@
+{
+  "toneId": "198d7447-4e64-4a7b-b1c0-b5eda1e6983b",
+  "approvalStatus": "Approved",
+  "toneData": {
+    "Key": "CaCleanChorus",
+    "Name": "CaCleanChorus",
+    "Volume": -18.0,
+    "GearList": {
+      "Amp": {
+        "Key": "Amp_CA38",
+        "Type": "Amps",
+        "SlotName": "Amp",
+        "SlotIndex": 0,
+        "KnobValues": {
+          "Amp_CA38_Mid": 61.0,
+          "Amp_CA38_Bass": 74.0,
+          "Amp_CA38_Gain": 29.0,
+          "Amp_CA38_Treble": 92.0
+        }
+      },
+      "Rack2": {
+        "Key": "Rack_StudioEQ",
+        "Type": "Racks",
+        "SlotName": "Rack2",
+        "SlotIndex": 1,
+        "KnobValues": {
+          "Rack_StudioEQ_Bass": 1.0,
+          "Rack_StudioEQ_HiMid": -1.0,
+          "Rack_StudioEQ_LoMid": -1.0,
+          "Rack_StudioEQ_HiMidQ": 1.0,
+          "Rack_StudioEQ_LoMidQ": 0.0,
+          "Rack_StudioEQ_Treble": 1.0,
+          "Rack_StudioEQ_BassFreq": 420.0,
+          "Rack_StudioEQ_HiMidFreq": 7.599999904632568,
+          "Rack_StudioEQ_LoMidFreq": 160.0,
+          "Rack_StudioEQ_TrebleFreq": 4.199999809265137
+        }
+      },
+      "Rack3": {
+        "Key": "Rack_StudioChorus",
+        "Type": "Racks",
+        "SlotName": "Rack3",
+        "SlotIndex": 2,
+        "KnobValues": {
+          "Rack_StudioChorus_Mix": 24.0,
+          "Rack_StudioChorus_Rate": 1.399999976158142,
+          "Rack_StudioChorus_Delay": 55.0,
+          "Rack_StudioChorus_Depth": 79.0,
+          "Rack_StudioChorus_Stereo": 100.0,
+          "Rack_StudioChorus_HiFilter": 1.0,
+          "Rack_StudioChorus_LoFilter": 96.0
+        }
+      },
+      "Rack4": {
+        "Key": "Rack_StudioChamber",
+        "Type": "Racks",
+        "SlotName": "Rack4",
+        "SlotIndex": 3,
+        "KnobValues": {
+          "Rack_StudioChamber_Mix": 18.0,
+          "Rack_StudioChamber_Time": 13.0,
+          "Rack_StudioChamber_Tone": 36.0,
+          "Rack_StudioChamber_Depth": 55.0
+        }
+      },
+      "Cabinet": {
+        "Key": "Cab_CA112C_57_Edge",
+        "Type": "Cabinets",
+        "SlotName": "Cabinet",
+        "SlotIndex": 0
+      },
+      "PostPedal1": {
+        "Key": "Pedal_EQ5",
+        "Type": "Pedals",
+        "SlotName": "PostPedal1",
+        "SlotIndex": 0,
+        "KnobValues": {
+          "Pedal_EQ5_63": 1.0,
+          "Pedal_EQ5_250": 0.0,
+          "Pedal_EQ5_750": -1.0,
+          "Pedal_EQ5_2200": 1.0,
+          "Pedal_EQ5_5700": 1.0
+        }
+      }
+    },
+    "IsCustom": true,
+    "SortOrder": 0.0,
+    "ToneLowUID": "34D5CCC5-CA0F-4500-8B9D-DE11ABFA67BB",
+    "toneTagIds": [
+      "5FC0497E-57F2-E280-E8F3-5267F7000000",
+      "5FC0497E-57F2-E280-691F-24FEB4000000",
+      "5FC0497E-57F2-E280-4EE3-9DE6B1000000"
+    ],
+    "Instruments": [
+      "Guitar",
+      "Bass"
+    ],
+    "ToneLeadUID": "63D00BD2-3505-4C48-92F3-AFFC9C43858E",
+    "ToneMainUID": "198D7447-4E64-4A7B-B1C0-B5EDA1E6983B",
+    "ToneVariant": "Main",
+    "description": "6090C385-A02E-8E32-5692-ECF4EB000000",
+    "NameSeparator": " - ",
+    "LocalizedNameId": "5FBF6045-57F2-E280-D39B-EDC6FF010000",
+    "ToneDescriptors": [
+      "5FC0497E-57F2-E280-691F-24FEB4000000",
+      "5FC0497E-57F2-E280-4EE3-9DE6B1000000"
+    ]
+  },
+  "fbrToneData": null
+}

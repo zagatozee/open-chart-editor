@@ -1,0 +1,96 @@
+{
+  "toneId": "b29d7bf9-d7ba-4cc6-b2ae-24f94ac10d19",
+  "approvalStatus": "Approved",
+  "toneData": {
+    "Key": "BassDrive",
+    "Name": "BassDrive",
+    "Volume": -22.0,
+    "GearList": {
+      "Amp": {
+        "Key": "Bass_Amp_HT400B",
+        "Type": "Amps",
+        "SlotName": "Amp",
+        "SlotIndex": 0,
+        "KnobValues": {
+          "Bass_Amp_HT400B_Mid": 6.0,
+          "Bass_Amp_HT400B_Bass": 5.0,
+          "Bass_Amp_HT400B_Gain": 89.0,
+          "Bass_Amp_HT400B_Treble": 2.0,
+          "Bass_Amp_HT400B_HiShift": 1.0,
+          "Bass_Amp_HT400B_LoShift": 1.0
+        }
+      },
+      "Rack1": {
+        "Key": "Rack_StudioEQ",
+        "Type": "Racks",
+        "SlotName": "Rack1",
+        "SlotIndex": 0,
+        "KnobValues": {
+          "Rack_StudioEQ_Bass": 0.0,
+          "Rack_StudioEQ_HiMid": 2.0,
+          "Rack_StudioEQ_LoMid": -2.0,
+          "Rack_StudioEQ_HiMidQ": 0.0,
+          "Rack_StudioEQ_LoMidQ": 0.0,
+          "Rack_StudioEQ_Treble": 0.0,
+          "Rack_StudioEQ_BassFreq": 420.0,
+          "Rack_StudioEQ_HiMidFreq": 1.600000023841858,
+          "Rack_StudioEQ_LoMidFreq": 120.0,
+          "Rack_StudioEQ_TrebleFreq": 2.200000047683716
+        }
+      },
+      "Cabinet": {
+        "Key": "Bass_Cab_BT212BC_57_Edge",
+        "Type": "Cabinets",
+        "SlotName": "Cabinet",
+        "SlotIndex": 0
+      },
+      "PrePedal2": {
+        "Key": "Pedal_EQ5",
+        "Type": "Pedals",
+        "SlotName": "PrePedal2",
+        "SlotIndex": 1,
+        "KnobValues": {
+          "Pedal_EQ5_63": -13.0,
+          "Pedal_EQ5_250": -9.0,
+          "Pedal_EQ5_750": 3.0,
+          "Pedal_EQ5_2200": 3.0,
+          "Pedal_EQ5_5700": -1.0
+        }
+      },
+      "PostPedal1": {
+        "Key": "Bass_Pedal_MBComp",
+        "Type": "Pedals",
+        "SlotName": "PostPedal1",
+        "SlotIndex": 0,
+        "KnobValues": {
+          "Bass_Pedal_MBComp_Rate": 88.0,
+          "Bass_Pedal_MBComp_Filter": 220.0,
+          "Bass_Pedal_MBComp_Compress": 66.0
+        }
+      }
+    },
+    "IsCustom": true,
+    "SortOrder": 27.0,
+    "ToneLowUID": "1313177C-4970-42BE-AC72-BEE92EDDBAE7",
+    "toneTagIds": [
+      "5FC0497E-57F2-E280-D0E2-7F40A7000000",
+      "5FC0497E-57F2-E280-57BB-B5E21D010000",
+      "5FC0497E-57F2-E280-DC57-77C2FF000000"
+    ],
+    "Instruments": [
+      "Guitar",
+      "Bass"
+    ],
+    "ToneLeadUID": "5A368797-2DDA-493F-86F6-0C2C9B7D1BC1",
+    "ToneMainUID": "B29D7BF9-D7BA-4CC6-B2AE-24F94AC10D19",
+    "ToneVariant": "Main",
+    "description": "6090C42E-A02E-8E32-8EA6-04E718010000",
+    "NameSeparator": " - ",
+    "LocalizedNameId": "5FBF6045-57F2-E280-89B9-372229020000",
+    "ToneDescriptors": [
+      "5FC0497E-57F2-E280-D0E2-7F40A7000000",
+      "5FC0497E-57F2-E280-DC57-77C2FF000000"
+    ]
+  },
+  "fbrToneData": null
+}

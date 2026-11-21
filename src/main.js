@@ -613,13 +613,13 @@ let history=new History(demoProject()),arrangementId=history.project.arrangement
   updateName();
   if(await pending)changeScope('Manage arrangement: '+$('manage-operation').value,p=>{const part=p.arrangements.find(a=>a.id===$('manage-arr').value);if(part?.readOnly&&!['up','down'].includes($('manage-operation').value))throw Error('Retained source scores cannot be renamed, duplicated or removed before conversion');arrangementId=manageArrangement(p,$('manage-arr').value,$('manage-operation').value,{newName:$('manage-name').value});selection.clear();selectionRange=null;markerSelection=null;fitPianoRange();});
  }
- function switchProject(p){
+ function switchProject(p,{loadAudio=true}={}){
   const normalized=normalizeProject(p);if(normalized.vocals)createVocalIndex(normalized.vocals);for(const a of normalized.arrangements)if(a.type==='drums')deriveDrumLayout(a);
   disposeVocalTimeline();lyricSession=null;lyricPreview=null;vocalUI={selection:[],scrollLeft:0};vocalPage=0;pendingVocalSelection=null;vocalSelectionRange=null;
   actions['render-guide']?.cancel?.();
   currentRecentId=null;projectGeneration++;audioGeneration++;activeAudioUrl=null;saveDestinations={};selectedZoneIndex=null;horizontalSelectionAnchor=null;verticalSelectionAnchor=null;
   countIn.cancel();stopMidi();history=new History(normalized);arrangementId=normalized.arrangements[0].id;selection.clear();selectionRange=null;markerSelection=null;cursor=0;lane=normalized.arrangements[0].type==='keys'?60:0;dirty=false;saveHandle=null;onsets=[];gridSuggestion=null;fitPianoRange();
-  audio.pause();audio.clearAudio();loop=false;loopRegionDefined=false;audio.setLoop(0,Math.max(.1,Math.min(4,normalized.duration)),false);waveform=null;loadedAudio=null;lastSaveFormat='json';exportOptions=clone(normalized.sourceExportOptions||{});audio.setProject(normalized,arrangement());if(normalized.audio?.url)loadAudioUrl(normalized.audio.url).catch(e=>status(e.message,true));render();
+  audio.pause();audio.clearAudio();loop=false;loopRegionDefined=false;audio.setLoop(0,Math.max(.1,Math.min(4,normalized.duration)),false);waveform=null;loadedAudio=null;lastSaveFormat='json';exportOptions=clone(normalized.sourceExportOptions||{});audio.setProject(normalized,arrangement());if(loadAudio&&normalized.audio?.url)loadAudioUrl(normalized.audio.url).catch(e=>status(e.message,true));render();
  }
  async function loadAudioUrl(url){
   const request=++audioGeneration;activeAudioUrl=url;const response=await fetch(url);if(!response.ok)throw Error('Audio could not be loaded');const bytes=await response.arrayBuffer();if(request!==audioGeneration)return;
@@ -642,10 +642,17 @@ let history=new History(demoProject()),arrangementId=history.project.arrangement
  async function uploadAudio(file,{isCurrent=()=>true,onAttach=()=>{},endpoint=`${API}/audio`,loadingStatus='Loading audio…'}={}){
   const targetHistory=history,request=++audioGeneration;countIn.cancel();
   status(loadingStatus);const body=new FormData();body.append('file',file);const response=await fetch(endpoint,{method:'POST',body});
-  if(!response.ok)throw Error(await response.text());const data=await response.json();if(history!==targetHistory||request!==audioGeneration||!isCurrent())return;await decodeBacking(await file.arrayBuffer(),data.url,request,isCurrent);if(history!==targetHistory||request!==audioGeneration||!isCurrent())return;onAttach();activeAudioUrl=data.url;loadedAudio=file;
+  if(!response.ok)throw Error(await response.text());const data=await response.json();if(history!==targetHistory||request!==audioGeneration||!isCurrent())return;
+  let retainedFile=file,playbackBytes;
+  if(endpoint===`${API}/combiner-audio`&&data.name?.toLowerCase().endsWith('.ogg')){
+    const compressed=await fetch(data.url);if(!compressed.ok)throw Error('Combined Ogg audio could not be retrieved');
+    playbackBytes=await compressed.arrayBuffer();retainedFile=new File([playbackBytes],data.name,{type:'audio/ogg'});
+  }else playbackBytes=await file.arrayBuffer();
+  if(history!==targetHistory||request!==audioGeneration||!isCurrent())return;
+  await decodeBacking(playbackBytes,data.url,request,isCurrent);if(history!==targetHistory||request!==audioGeneration||!isCurrent())return;onAttach();activeAudioUrl=data.url;loadedAudio=retainedFile;
   const {tags,...asset}=data;let filled=[];
   change('Import audio',p=>{const empty=p.arrangements.every(a=>!a.notes?.length&&!a.chords?.length)&&!p.vocals?.length;p.audio=asset;p.duration=empty?audio.audioDuration:Math.max(p.duration,audio.audioDuration);p.beats=extendGrid(p.beats,p.duration,{trim:empty});filled=fillSongDetails(p,tags);});
-  waveform=audio.peaks||null;status(`Audio ready: ${file.name}`+(filled.length?`; song ${filled.join(', ')} filled from its tags`:''));if(filled.length&&inspector==='settings')renderInspector();return true;
+  waveform=audio.peaks||null;status(`Audio ready: ${retainedFile.name}`+(filled.length?`; song ${filled.join(', ')} filled from its tags`:''));if(filled.length&&inspector==='settings')renderInspector();return true;
  }
  async function openFile(file,recentId=null,internal={}){
   // Reserve before confirmation: newer Open/Recent intent supersedes old reads.
@@ -747,6 +754,7 @@ let history=new History(demoProject()),arrangementId=history.project.arrangement
   saveDestinations[completion.format]={handle:completion.handle,name:completion.destination,delivery:completion.delivery||'file'};if(completion.recentId)currentRecentId=completion.recentId;
   if(completion.format==='json'&&JSON.stringify(project())===completion.projectText)dirty=false;
   render();$('target-label').textContent=completion.format==='feedpak'?'FeedBack FeedPak':completion.format==='feedback_loose'?'FeedBack loose folder':completion.format==='rs2014_sources'?'DLC Builder project':completion.format==='xml'?'RS2014 XML':completion.format==='vocal_xml'?'RS2014 vocal XML':'Editable project';
+  if(completion.format==='rplus_local')$('target-label').textContent='R+ local CDLC folder';
   status(`Saved ${lastDestination}${completion.warnings.length?' / '+completion.warnings.join(' / '):''}`);
  };
  acceptSaveCompletion=receiveSaveCompletion;
@@ -770,6 +778,7 @@ let history=new History(demoProject()),arrangementId=history.project.arrangement
 
  async function saveAs(direct=false){
   const sourceHistory=history,sourceGeneration=projectGeneration;
+  let rplusWemFiles={};
   let delivery=direct?(saveDestinations[lastSaveFormat]?.delivery||'file'):'file';
   const sameProject=()=>history===sourceHistory&&projectGeneration===sourceGeneration;
   exportOptions=clone(project().sourceExportOptions||{});
@@ -777,6 +786,8 @@ let history=new History(demoProject()),arrangementId=history.project.arrangement
    const html=`<label>Build style<select id="ws-export-format"><option value="feedpak">FeedBack full FeedPak (.feedpak)</option><option value="feedback_loose">FeedBack loose song folder</option><option value="rplus_folder">R+ song folder (adds new chart files; originals untouched)</option><option value="rs2014_sources">DLC Builder project (Rocksmith 2014: .rs2dlc, XML, tones, audio)</option><option value="xml">Rocksmith 2014 arrangement XML</option><option value="vocal_xml">Rocksmith 2014 vocal XML</option><option value="json">Editable chart project (.json)</option></select></label><label id="ws-delivery-label">Save to<select id="ws-export-delivery"><option value="file">ZIP / file download</option><option value="folder">Folder</option></select></label><p class="ws-muted">Each destination uses its own schema. Your complete editable project remains available as JSON. The DLC Builder project opens directly in DLC Builder: it points to every arrangement XML, the vocals, tones, audio and cover, with the song details prefilled.</p>${field('Destination name','export-name',project().title)}<div id="ws-source-options" hidden><h3>Included arrangements</h3>${project().arrangements.map(a=>{const seven=!a.hidden&&!a.editorOnly&&!a._notationOnly&&a.type==='guitar'&&a.stringCount===7,supported=seven||!a.hidden&&!a.editorOnly&&['guitar','bass'].includes(a.type)&&a.stringCount===(a.type==='bass'?4:6);return `<label><input type="checkbox" data-export-arr="${esc(a.id)}" ${supported?'checked':'disabled'}>${esc(a.name)} · ${esc(a.type)}${seven?' (7-string: RS7X layout for the rs7string mod; needs an RS7X-aware builder)':supported?'':a.hidden?' (hidden)':a.editorOnly?' (editor scratch only)':' (FeedBack / future mod target)'}</label>`;}).join('')}${project().vocals?.length?'<label><input type="checkbox" id="ws-build-vocals" checked>Vocals / lyrics</label>':''}<details open><summary>DLC Builder project details</summary>${field('Author','build-author','Local Author')}${field('DLC key (optional)','build-dlc-key','','text','maxlength="64" placeholder="Letters and digits, starting with a letter"')}</details></div><div id="ws-export-warning" class="ws-muted">Choose the output style and save destination.</div>`;
    const destinations=Object.entries(saveDestinations).map(([kind,destination])=>`<li>${esc(kind.toUpperCase())}: ${esc(destination.name)}</li>`).join('');
    const pending=dialog('Save As',html+(destinations?`<details><summary>Previous destinations in this session</summary><ul>${destinations}</ul></details>`:''),'Choose path & save',{allowStateChanges:true});
+   $('export-format').insertAdjacentHTML('beforeend','<option value="rplus_local">R+ local CDLC folder (manifest, native tones and charts)</option>');
+   $('export-warning').insertAdjacentHTML('beforebegin','<div id="ws-rplus-local-options" hidden><label>Full Wwise WEM<input id="ws-rplus-full-wem" type="file" accept=".wem"></label><label>Preview Wwise WEM<input id="ws-rplus-preview-wem" type="file" accept=".wem"></label><p class="ws-muted">Optional: choose matching Wwise WEM files. If none is selected, OCE encodes the project audio into full and 30-second preview WEM files when FFmpeg and the optional R+ WEM encoder are installed.</p></div>');
    $('build-author').closest('details').insertAdjacentHTML('afterbegin',`<label>Song year (required by DLC Builder)<input id="ws-build-year" type="number" min="1000" max="9999" step="1" value="${songYear(project().year)??''}" placeholder="e.g. 1991"></label>`);
    $('build-author').closest('details').insertAdjacentHTML('beforeend',`<label>Project cover PNG<input id="ws-build-cover" type="file" accept="image/png,.png"></label><p id="ws-build-cover-name" class="ws-muted">${esc(project().cover?.name||'Original generated cover')}</p><button id="ws-clear-cover" type="button">Clear custom cover</button>`);
    on($('build-cover'),'change',safe(async e=>{const file=e.target.files[0];if(!file)return;const targetHistory=history,request=++coverGeneration,form=new FormData(),submit=$('dialog-submit');form.append('file',file);$('build-cover-name').textContent='Loading cover…';submit.disabled=true;try{const response=await fetch(`${API}/cover`,{method:'POST',body:form});if(!response.ok)throw Error(await response.text());const data=await response.json();if(request!==coverGeneration||history!==targetHistory||!root.isConnected)return;change('Import project cover',p=>p.cover=data.cover);if($('build-cover-name'))$('build-cover-name').textContent=data.cover.name;}catch(error){if(request===coverGeneration&&$('build-cover-name'))$('build-cover-name').textContent='Cover not imported';throw error;}finally{if(request===coverGeneration)submit.disabled=false;}}));
@@ -785,8 +796,9 @@ let history=new History(demoProject()),arrangementId=history.project.arrangement
    if($('build-vocals')&&exportOptions.include_vocals!==undefined)$('build-vocals').checked=exportOptions.include_vocals;
    if(exportOptions.arrangement_ids)for(const checkbox of root.querySelectorAll('[data-export-arr]'))if(!checkbox.disabled)checkbox.checked=exportOptions.arrangement_ids.includes(checkbox.dataset.exportArr);
    $('export-format').value=[...$('export-format').options].some(o=>o.value===lastSaveFormat)?lastSaveFormat:'json';$('export-delivery').value=saveDestinations[lastSaveFormat]?.delivery||'file';
-   const warning=()=>{const kind=$('export-format').value;$('delivery-label').hidden=!['feedpak','feedback_loose','rs2014_sources','rplus_folder'].includes(kind);$('source-options').hidden=kind!=='rs2014_sources';const ids=[...root.querySelectorAll('[data-export-arr]:checked')].map(el=>el.dataset.exportArr),arrangements=kind==='rs2014_sources'?project().arrangements.filter(a=>ids.includes(a.id)):kind==='xml'?[arrangement()]:project().arrangements;$('export-warning').textContent=findChartIssues({...project(),arrangements},{target:kind}).filter(i=>i.severity==='error').map(x=>x.message).join(' · ')||'Ready to save';};
-   $('export-format').addEventListener('change',warning,{signal:abort.signal});for(const checkbox of root.querySelectorAll('[data-export-arr]'))checkbox.addEventListener('change',warning,{signal:abort.signal});warning();if(!await pending)return;if(!sameProject())throw Error('The project changed while Save As was open; choose its destination again');format=$('export-format').value;delivery=['feedpak','feedback_loose','rs2014_sources'].includes(format)?$('export-delivery').value:'file';
+   const warning=()=>{const kind=$('export-format').value;$('delivery-label').hidden=!['feedpak','feedback_loose','rs2014_sources','rplus_folder','rplus_local'].includes(kind);$('source-options').hidden=kind!=='rs2014_sources';$('rplus-local-options').hidden=kind!=='rplus_local';const ids=[...root.querySelectorAll('[data-export-arr]:checked')].map(el=>el.dataset.exportArr),arrangements=kind==='rs2014_sources'?project().arrangements.filter(a=>ids.includes(a.id)):kind==='xml'?[arrangement()]:project().arrangements;$('export-warning').textContent=findChartIssues({...project(),arrangements},{target:kind}).filter(i=>i.severity==='error').map(x=>x.message).join(' · ')||'Ready to save';};
+   $('export-format').addEventListener('change',warning,{signal:abort.signal});for(const checkbox of root.querySelectorAll('[data-export-arr]'))checkbox.addEventListener('change',warning,{signal:abort.signal});warning();if(!await pending)return;if(!sameProject())throw Error('The project changed while Save As was open; choose its destination again');format=$('export-format').value;delivery=['feedpak','feedback_loose','rs2014_sources','rplus_local'].includes(format)?$('export-delivery').value:'file';
+   if(format==='rplus_local')rplusWemFiles={full:$('rplus-full-wem').files[0],preview:$('rplus-preview-wem').files[0]};
    if(format==='rs2014_sources')exportOptions={arrangement_ids:[...root.querySelectorAll('[data-export-arr]:checked')].map(el=>el.dataset.exportArr),include_vocals:$('build-vocals')?.checked||false,author:$('build-author').value,...($('build-dlc-key').value.trim()?{dlcKey:$('build-dlc-key').value.trim()}:{})};
    if(format==='rs2014_sources'&&!exportOptions.arrangement_ids.length&&!exportOptions.include_vocals)throw Error('Select at least one supported arrangement, or include vocals');
    if(format==='rs2014_sources'&&$('build-year').value.trim()){const year=songYear(Number($('build-year').value));if(year===null)throw Error('Enter the song year as four digits, for example 1991');if(year!==project().year)change('Set year',p=>p.year=year);}
@@ -803,17 +815,26 @@ let history=new History(demoProject()),arrangementId=history.project.arrangement
    if(check.notices?.length&&!await dialog('Before saving',`<p>This save changes some parts in ways FeedBack will notice:</p><ul>${check.notices.map(n=>`<li>${esc(n)}</li>`).join('')}</ul><p class="ws-muted">Cancel to keep editing, or save anyway.</p>`,'Save anyway'))return;
   }
   const name=((direct?project().title:$('export-name')?.value)||project().title||'OCE').replace(/[<>:"/\\|?*]/g,'_');
-  const extension={json:'.json',feedpak:'.feedpak',xml:'.xml',vocal_xml:'.xml',rs2014_sources:'-dlc-builder.zip',feedback_loose:'-feedback-loose.zip',rplus_folder:'-rplus-charts.zip'}[format];
+  const extension={json:'.json',feedpak:'.feedpak',xml:'.xml',vocal_xml:'.xml',rs2014_sources:'-dlc-builder.zip',feedback_loose:'-feedback-loose.zip',rplus_folder:'-rplus-charts.zip',rplus_local:'-rplus-local.zip'}[format];
   let handle=direct?(saveDestinations[format]?.handle||(format==='json'?saveHandle:null)):null;
   if(delivery==='folder'){if(!window.showDirectoryPicker)throw Error('Folder saving is unavailable in this browser; choose ZIP / file download and extract the archive');if(!handle||handle.kind!=='directory'){try{handle=await window.showDirectoryPicker({id:'open-chart-editor-'+format,mode:'readwrite'});}catch(e){if(e.name==='AbortError')return;throw e;}}}
-  if(delivery!=='folder'&&window.showSaveFilePicker&&!handle){try{handle=await window.showSaveFilePicker({id:'open-chart-editor-'+format,...(saveDestinations[format]?.handle?{startIn:saveDestinations[format].handle}:{}),suggestedName:name+extension,types:[{description:format.toUpperCase(),accept:{'application/octet-stream':[['rs2014_sources','feedback_loose'].includes(format)?'.zip':extension]}}]});}catch(e){if(e.name==='AbortError')return;throw e;}}
+  if(delivery!=='folder'&&window.showSaveFilePicker&&!handle){try{handle=await window.showSaveFilePicker({id:'open-chart-editor-'+format,...(saveDestinations[format]?.handle?{startIn:saveDestinations[format].handle}:{}),suggestedName:name+extension,types:[{description:format.toUpperCase(),accept:{'application/octet-stream':[['rs2014_sources','feedback_loose','rplus_local'].includes(format)?'.zip':extension]}}]});}catch(e){if(e.name==='AbortError')return;throw e;}}
   if(!sameProject())throw Error('The project changed while choosing its save destination; save the current project separately');
   status('Saving…');
-  const endpoint=format==='rs2014_sources'?'export-sources':format==='feedback_loose'?'export-loose':format==='rplus_folder'?'export-rplus':'save';
+  const endpoint=format==='rs2014_sources'?'export-sources':format==='feedback_loose'?'export-loose':format==='rplus_folder'?'export-rplus':format==='rplus_local'?'export-rplus-local':'save';
   const savedHistory=history,savedProject=JSON.stringify(project()),destinations=saveDestinations;
   let state=saveStates.get(savedHistory);if(!state){state={latest:0,cache:Promise.resolve()};saveStates.set(savedHistory,state);}
   const context={history:savedHistory,state,sequence:++state.latest,recentId:currentRecentId,title:project().title,projectText:savedProject,format,handle,delivery};
-  const response=fetch(`${API}/${endpoint}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({project:project(),format,...(delivery==='folder'?{delivery:'entries'}:{}),...(format==='rs2014_sources'?exportOptions:{arrangement_id:arrangement().id})})});
+  const rplusWemTokens={};
+  if(format==='rplus_local')for(const [kind,file]of Object.entries(rplusWemFiles))if(file){
+   if(!file.name.toLowerCase().endsWith('.wem'))throw Error(`${kind} audio must be a Wwise .wem file`);
+   const form=new FormData();form.append('file',file);
+   const uploaded=await fetch(`${API}/audio`,{method:'POST',body:form});
+   if(!uploaded.ok)throw Error(`Could not import ${kind} WEM: ${await uploaded.text()}`);
+   rplusWemTokens[`${kind}_wem_token`]=(await uploaded.json()).token;
+  }
+  if(!sameProject())throw Error('The project changed while importing WEM audio; save the current project separately');
+  const response=fetch(`${API}/${endpoint}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({project:project(),format,...(delivery==='folder'?{delivery:'entries'}:{}),...rplusWemTokens,...(format==='rs2014_sources'?exportOptions:{arrangement_id:arrangement().id})})});
   const result=await orderedSaves.run(handle,response,response=>delivery==='folder'?writeFolderTree(response,handle,{name,suffix:format==='feedpak'?'.feedpak':'',isCurrent:sameProject,into:format==='rplus_folder'}):writeDownload(response,name+extension,handle,context));
   if(context.sequence!==state.latest)return;
   destinations[format]={handle,name:result.destination,delivery};const completion={...context,...result};
@@ -2772,7 +2793,7 @@ let history=new History(demoProject()),arrangementId=history.project.arrangement
   if(saved.audio){activeAudioUrl=project().audio?.url||null;const request=++audioGeneration;saved.audio.arrayBuffer().then(bytes=>decodeBacking(bytes,activeAudioUrl,request)).then(()=>{if(request!==audioGeneration)return;waveform=audio.peaks;audio.seek(cursor);draw();}).catch(e=>status(e.message,true));}else if(project().audio?.url)loadAudioUrl(project().audio.url).catch(e=>status(e.message,true));
  }else{
   const initialGeneration=projectGeneration;
-  readDraft().then(async saved=>{if(libraryExplicitIntent||!saved?.project||dirty||projectGeneration!==initialGeneration||!root.isConnected)return;switchProject(saved.project);const recovered=history,generation=projectGeneration;if(saved.audio)await uploadAudio(saved.audio,{isCurrent:()=>!libraryExplicitIntent&&history===recovered&&projectGeneration===generation});if(libraryExplicitIntent||history!==recovered||projectGeneration!==generation)return;dirty=true;render();status('Recovered local working draft; save an editable project to keep it');}).catch(()=>{});
+  readDraft().then(async saved=>{if(libraryExplicitIntent||!saved?.project||dirty||projectGeneration!==initialGeneration||!root.isConnected)return;switchProject(saved.project,{loadAudio:!saved.audio});const recovered=history,generation=projectGeneration;if(saved.audio)await uploadAudio(saved.audio,{isCurrent:()=>!libraryExplicitIntent&&history===recovered&&projectGeneration===generation,endpoint:saved.audio.name==='combined.wav'&&saved.audio.size>100*1024*1024?`${API}/combiner-audio`:`${API}/audio`,loadingStatus:'Restoring saved audio…'});if(libraryExplicitIntent||history!==recovered||projectGeneration!==generation)return;dirty=true;render();status('Recovered local working draft; save an editable project to keep it');}).catch(()=>{});
  }
  const libraryOpenController=createLibraryOpenController({
   capture:()=>({history,stateId:history.stateId,generation:projectGeneration,request:++openGeneration}),

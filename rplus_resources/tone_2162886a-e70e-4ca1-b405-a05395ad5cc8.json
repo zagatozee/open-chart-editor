@@ -1,0 +1,102 @@
+{
+  "toneId": "2162886a-e70e-4ca1-b405-a05395ad5cc8",
+  "approvalStatus": "Approved",
+  "toneData": {
+    "Key": "GainDist",
+    "Name": "GainDist",
+    "Volume": -20.5,
+    "GearList": {
+      "Amp": {
+        "Key": "Amp_HG500",
+        "Type": "Amps",
+        "SlotName": "Amp",
+        "SlotIndex": 0,
+        "KnobValues": {
+          "Amp_HG500_Mid": 22.0,
+          "Amp_HG500_Bass": 65.0,
+          "Amp_HG500_Gain": 96.0,
+          "Amp_HG500_Treble": 92.0,
+          "Amp_HG500_MidFreq": 71.0
+        }
+      },
+      "Rack2": {
+        "Key": "Rack_StudioEQ",
+        "Type": "Racks",
+        "SlotName": "Rack2",
+        "SlotIndex": 1,
+        "KnobValues": {
+          "Rack_StudioEQ_Bass": 1.0,
+          "Rack_StudioEQ_HiMid": -2.0,
+          "Rack_StudioEQ_LoMid": -2.0,
+          "Rack_StudioEQ_HiMidQ": 1.0,
+          "Rack_StudioEQ_LoMidQ": 1.0,
+          "Rack_StudioEQ_Treble": 1.0,
+          "Rack_StudioEQ_BassFreq": 360.0,
+          "Rack_StudioEQ_HiMidFreq": 5.300000190734863,
+          "Rack_StudioEQ_LoMidFreq": 180.0,
+          "Rack_StudioEQ_TrebleFreq": 3.5999999046325684
+        }
+      },
+      "Cabinet": {
+        "Key": "Cab_Marshall1960a_57_Edge",
+        "Type": "Cabinets",
+        "SlotName": "Cabinet",
+        "SlotIndex": 0
+      },
+      "PrePedal2": {
+        "Key": "Bass_Pedal_BassEQ8",
+        "Type": "Pedals",
+        "SlotName": "PrePedal2",
+        "SlotIndex": 1,
+        "KnobValues": {
+          "Bass_Pedal_BassEQ8_30": 2.0,
+          "Bass_Pedal_BassEQ8_75": -6.0,
+          "Bass_Pedal_BassEQ8_185": -3.0,
+          "Bass_Pedal_BassEQ8_460": 11.0,
+          "Bass_Pedal_BassEQ8_1100": 9.0,
+          "Bass_Pedal_BassEQ8_2700": 4.0,
+          "Bass_Pedal_BassEQ8_6800": -2.0,
+          "Bass_Pedal_BassEQ8_16000": -15.0
+        }
+      },
+      "PostPedal2": {
+        "Key": "Pedal_EQ8",
+        "Type": "Pedals",
+        "SlotName": "PostPedal2",
+        "SlotIndex": 1,
+        "KnobValues": {
+          "Pedal_EQ8_50": -2.0,
+          "Pedal_EQ8_100": 4.0,
+          "Pedal_EQ8_200": 0.0,
+          "Pedal_EQ8_400": 2.0,
+          "Pedal_EQ8_800": -3.0,
+          "Pedal_EQ8_1600": -1.0,
+          "Pedal_EQ8_3200": -1.0,
+          "Pedal_EQ8_6400": 4.0
+        }
+      }
+    },
+    "IsCustom": true,
+    "SortOrder": 0.0,
+    "ToneLowUID": "223CCD3A-C121-491F-BE25-B5CBC6E8C231",
+    "toneTagIds": [
+      "5FC0497E-57F2-E280-61EE-FF29DE000000",
+      "5FC0497E-57F2-E280-C88C-E3EDC2000000"
+    ],
+    "Instruments": [
+      "Guitar",
+      "Bass"
+    ],
+    "ToneLeadUID": "B2C0867F-232F-44EA-BF6A-E199E33F6C18",
+    "ToneMainUID": "2162886A-E70E-4CA1-B405-A05395AD5CC8",
+    "ToneVariant": "Main",
+    "description": "6090C3F2-A02E-8E32-549F-DA5E06010000",
+    "NameSeparator": " - ",
+    "LocalizedNameId": "5FBF6045-57F2-E280-79F6-B68E19020000",
+    "ToneDescriptors": [
+      "5FC0497E-57F2-E280-C88C-E3EDC2000000",
+      "5FC0497E-57F2-E280-61EE-FF29DE000000"
+    ]
+  },
+  "fbrToneData": null
+}

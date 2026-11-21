@@ -1,0 +1,83 @@
+{
+  "toneId": "d18272b8-88d5-43e5-bdb3-1ec85c1d7b9b",
+  "approvalStatus": "Approved",
+  "toneData": {
+    "Key": "CaliDist",
+    "Name": "CaliDist",
+    "Volume": -22.5,
+    "GearList": {
+      "Amp": {
+        "Key": "Amp_CA100",
+        "Type": "Amps",
+        "SlotName": "Amp",
+        "SlotIndex": 0,
+        "KnobValues": {
+          "Amp_CA100_Mid": 61.0,
+          "Amp_CA100_Bass": 11.0,
+          "Amp_CA100_Gain": 62.0,
+          "Amp_CA100_Pres": 96.0,
+          "Amp_CA100_Treble": 96.0
+        }
+      },
+      "Rack2": {
+        "Key": "Rack_StudioEQ",
+        "Type": "Racks",
+        "SlotName": "Rack2",
+        "SlotIndex": 1,
+        "KnobValues": {
+          "Rack_StudioEQ_Bass": 1.0,
+          "Rack_StudioEQ_HiMid": 1.0,
+          "Rack_StudioEQ_LoMid": 0.0,
+          "Rack_StudioEQ_HiMidQ": 0.0,
+          "Rack_StudioEQ_LoMidQ": 0.0,
+          "Rack_StudioEQ_Treble": 0.0,
+          "Rack_StudioEQ_BassFreq": 420.0,
+          "Rack_StudioEQ_HiMidFreq": 2.5999999046325684,
+          "Rack_StudioEQ_LoMidFreq": 280.0,
+          "Rack_StudioEQ_TrebleFreq": 6.800000190734863
+        }
+      },
+      "Cabinet": {
+        "Key": "Cab_CA412C_57_Edge",
+        "Type": "Cabinets",
+        "SlotName": "Cabinet",
+        "SlotIndex": 0
+      },
+      "PostPedal1": {
+        "Key": "Pedal_EQ5",
+        "Type": "Pedals",
+        "SlotName": "PostPedal1",
+        "SlotIndex": 0,
+        "KnobValues": {
+          "Pedal_EQ5_63": 1.0,
+          "Pedal_EQ5_250": -1.0,
+          "Pedal_EQ5_750": -1.0,
+          "Pedal_EQ5_2200": 1.0,
+          "Pedal_EQ5_5700": 0.0
+        }
+      }
+    },
+    "IsCustom": true,
+    "SortOrder": 0.0,
+    "ToneLowUID": "6B6AF1BB-3FD6-482B-B070-7B0F8C384329",
+    "toneTagIds": [
+      "5FC0497E-57F2-E280-E8F3-5267F7000000",
+      "5FC0497E-57F2-E280-61EE-FF29DE000000",
+      "5FC0497E-57F2-E280-C88C-E3EDC2000000"
+    ],
+    "Instruments": [
+      "Guitar",
+      "Bass"
+    ],
+    "ToneLeadUID": "40836DF9-A313-403A-836E-02E8D3A17BBF",
+    "ToneMainUID": "D18272B8-88D5-43E5-BDB3-1EC85C1D7B9B",
+    "ToneVariant": "Main",
+    "description": "6090C3B7-A02E-8E32-8C92-CFD1FC000000",
+    "NameSeparator": " - ",
+    "LocalizedNameId": "5FBF6045-57F2-E280-60E9-E0DE0F020000",
+    "ToneDescriptors": [
+      "5FC0497E-57F2-E280-C88C-E3EDC2000000"
+    ]
+  },
+  "fbrToneData": null
+}

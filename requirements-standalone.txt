@@ -1,3 +1,4 @@
 # FeedPak contract validation uses the complete JSON Schema Draft 2020-12 engine.
 # Install into the Python environment running the standalone editor or FeedBack.
 jsonschema>=4.18,<5
+Pillow>=12,<13

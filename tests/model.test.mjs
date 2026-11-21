@@ -1,6 +1,25 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {makeProject,makeArrangement,makeNote,pitches,setStringCount,notePitch,beatAt,timeAt,applyGrid,setTempo,extendGrid,History,chordFromSelection,updateChordTemplate,validate,normalizeProject} from '../src/model.js';
+test('recovered drafts repair unique Rocksmith tone placeholders and preserve edited gear',()=>{
+ const p=makeProject(),a=p.arrangements[0],source={Key:'Dist',Name:'Dist',GearList:{Amp:{Key:'Amp_OrangeAD50'}}};
+ a.tones={base:'Dist',changes:[],definitions:{'Tone 0':structuredClone(source)}};
+ a._wire={tones:{definitions:[structuredClone(source)]}};
+ const repaired=normalizeProject(p).arrangements[0].tones.definitions;
+ assert.deepEqual(repaired.Dist,source);assert.equal(repaired['Tone 0'],undefined);
+ a.tones.definitions['Tone 0'].GearList.Amp.Key='UserEditedAmp';
+ const edited=normalizeProject(p).arrangements[0].tones.definitions;
+ assert.equal(edited.Dist.GearList.Amp.Key,'UserEditedAmp');assert.equal(edited['Tone 0'],undefined);
+ a.tones.definitions['Tone 0 copy 2']={...structuredClone(source),GearList:{Amp:{Key:'OtherAmp'}}};
+ const ambiguous=normalizeProject(p).arrangements[0].tones.definitions;
+ assert.equal(ambiguous.Dist,undefined);assert.ok(ambiguous['Tone 0']);assert.ok(ambiguous['Tone 0 copy 2']);
+});
+test('legacy combined chart uses its explicit time-zero tone instead of an undefined base',()=>{
+ const p=makeProject(),a=p.arrangements[0];
+ a.tones={base:'Clean',changes:[{time:0,name:'Bass'},{time:2,name:'BassDrive'}],definitions:{Bass:{Key:'Bass'},BassDrive:{Key:'BassDrive'}}};
+ const tones=normalizeProject(p).arrangements[0].tones;
+ assert.equal(tones.base,'Bass');assert.deepEqual(tones.changes,[{time:2,name:'BassDrive'}]);
+});
 test('beat coordinate converter preserves off-grid timing across changes and tails',()=>{
  const beats=[{time:0.2},{time:0.7},{time:1.7},{time:2}];
  for(let t=-1;t<4;t+=0.013)assert.ok(Math.abs(timeAt(beats,beatAt(beats,t))-t)<1e-12);

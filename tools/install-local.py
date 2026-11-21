@@ -16,7 +16,16 @@ PLUGIN_ID = 'open_chart_editor'
 # Runtime files only. Additions require a reviewed code change here. No globbed
 # directories, research, test songs, private decompilation, .git or dependencies.
 RUNTIME_FILES = (
-    'plugin.json', 'screen.html', 'screen.js', 'routes.py', 'library_source.py', 'folder_io.py', 'folder_browser.py', 'at5_vst3.py', 'export_targets.py', 'rplus_io.py', 'eof_io.py', 'charter_io.py', 'rsw_reader.py', 'rs7x.py', 'feedpak_contract.py', 'requirements-standalone.txt', 'requirements.txt', 'requirements-vst3.txt', 'tools/assist/gp_assist.py', 'pack_io.py', 'notation_state.py', 'musicxml_dynamics.py', 'midi_programs.py', 'stem_split.py',
+    'plugin.json', 'screen.html', 'screen.js', 'routes.py', 'library_source.py', 'folder_io.py', 'folder_browser.py', 'at5_vst3.py', 'export_targets.py', 'rplus_io.py', 'rplus_local.py', 'rplus_native_tones.py', 'rplus_wem.py', 'eof_io.py', 'charter_io.py', 'rsw_reader.py', 'rs7x.py', 'feedpak_contract.py', 'requirements-standalone.txt', 'requirements.txt', 'requirements-vst3.txt', 'tools/assist/gp_assist.py', 'pack_io.py', 'notation_state.py', 'musicxml_dynamics.py', 'midi_programs.py', 'stem_split.py',
+    'rplus_resources/README.md', 'rplus_resources/installed-gear-contracts.json',
+    'rplus_resources/tone_07cac206-1455-752a-fea3-1e54d907e4bb.json',
+    'rplus_resources/tone_198d7447-4e64-4a7b-b1c0-b5eda1e6983b.json',
+    'rplus_resources/tone_2162886a-e70e-4ca1-b405-a05395ad5cc8.json',
+    'rplus_resources/tone_30530279-a227-47a2-96de-aa04185ba09a.json',
+    'rplus_resources/tone_53334450-e601-66e7-886c-6a1d8a582c96.json',
+    'rplus_resources/tone_b29d7bf9-d7ba-4cc6-b2ae-24f94ac10d19.json',
+    'rplus_resources/tone_d18272b8-88d5-43e5-bdb3-1ec85c1d7b9b.json',
+    'rplus_resources/tone_eebe1a5c-2903-4244-84d5-49294ecd88c7.json',
     'assets/editor.css', 'assets/tone-rack-data.json', 'LICENSE', 'THIRD-PARTY-NOTICES.txt', 'assets/feedpak-schemas/LICENSE-CODE.txt', 'assets/feedpak-schemas/PROVENANCE.json',
     'assets/feedpak-schemas/arrangement.schema.json', 'assets/feedpak-schemas/drum-tab.schema.json',
     'assets/feedpak-schemas/harmony.schema.json', 'assets/feedpak-schemas/keys.schema.json',
