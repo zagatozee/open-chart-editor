@@ -90,6 +90,23 @@ class RPlusLocalTests(unittest.TestCase):
             self.assertIsNotNone(element, f'{tag} missing from R+ chart envelope')
         self.assertEqual(chart.findtext('songNameSort'), chart.findtext('title', '').lower())
 
+    def test_phrase_iterations_carry_hero_levels_for_native_ad_serialization(self):
+        # Reverse-engineered: Rocksmith+'s native Adaptive Difficulty serializer
+        # (FUN_011fbdc0/FUN_011f6df0) excludes, then silently fails admission on,
+        # any phraseIteration lacking a 3-entry heroLevels block (hero 1/2/3) -
+        # a requirement neither classic RS2014 nor FeedBack's gp2rs.py ever had
+        # to satisfy, since it's unique to R+'s AD engine.
+        source = project()
+        tree, _ = export_targets.rplus_local_folder(source, full_wem=WEM, preview_wem=WEM)
+        manifest = json.loads(tree.entries['manifest.json'])
+        chart_path = manifest['songs'][0]['arrangements'][0]['chart']
+        chart = ET.fromstring(tree.entries[chart_path])
+        for iteration in chart.findall('./phraseIterations/phraseIteration'):
+            hero_levels = iteration.findall('./heroLevels/heroLevel')
+            self.assertEqual(sorted(h.get('hero') for h in hero_levels), ['1', '2', '3'])
+            for hero_level in hero_levels:
+                self.assertEqual(hero_level.get('difficulty'), chart.find('./levels/level').get('difficulty'))
+
     def test_dense_phrase_counts_chord_pitches_not_just_standalone_notes(self):
         # Observed live: the native admission density cap counts every chord
         # child as a pitch, not just standalone notes (chart_admission_audit.py
