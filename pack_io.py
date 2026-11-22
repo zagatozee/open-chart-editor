@@ -2519,7 +2519,12 @@ def save_xml(project, arrangement_id=None, *, rs7x=False, rplus_native=False):
         el = ET.SubElement(parent,tag,count=str(len(items)))
         el.extend(items)
         return el
-    container(root,'ebeats',[ET.Element('ebeat',{k:_attr(v) for k,v in b.items() if k in ('time','measure')}) for b in beats])
+    # RS2014's schema carries a per-beat `denominator` (4 = an authored beat, 8 = a
+    # finer snap-grid subdivision some native validators interpolate between beats).
+    # OCE emits one ebeat per authored beat position with no synthetic subdivisions,
+    # so every ebeat is honestly a "4" here - this attribute was previously omitted
+    # entirely, unlike every real RS2014/R+ chart, which always carries it.
+    container(root,'ebeats',[ET.Element('ebeat',{**{k:_attr(v) for k,v in b.items() if k in ('time','measure')},'denominator':'4'}) for b in beats])
     container(root,'sections',[ET.Element('section',name=str(s.get('name','verse')),number=str(s.get('number',1)),startTime=str(s.get('start_time',s.get('time',0)))) for s in project.get('sections',[])])
     templates = []
     for template in arr.get('chord_templates',[]):

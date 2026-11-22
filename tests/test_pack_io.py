@@ -866,6 +866,10 @@ class PackIOTests(unittest.TestCase):
         root=ET.fromstring(p.save_xml(song))
         self.assertEqual(float(root.findtext('averageTempo')),120)
         self.assertEqual([float(b.get('time')) for b in root.findall('./ebeats/ebeat')],[i/4 for i in range(7)])
+        # Every real RS2014/R+ chart carries this attribute (4 = an authored beat, no
+        # finer snap-grid subdivision between it and the next); OCE previously omitted
+        # it from every ebeat entirely.
+        self.assertTrue(all(b.get('denominator')=='4' for b in root.findall('./ebeats/ebeat')))
         loaded=p.load_xml(ET.tostring(root))
         self.assertEqual(loaded['time_signatures'],song['time_signatures'])
         self.assertEqual(loaded['beats'][0]['denominator'],8)
