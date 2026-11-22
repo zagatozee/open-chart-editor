@@ -355,6 +355,13 @@ def _chart(project, arr, song_id, arrangement_id, rows, role):
     if levels is None or len(levels) != 1:
         raise pack_io.ProjectError('R+ local chart needs one full-performance level; flatten authored difficulty levels first')
     levels[0].set('difficulty', '0')
+    # fretHandMutes is a required level-level container in every genuine R+ chart
+    # sampled (confirmed present, empty, on a song with none authored) alongside
+    # notes/chords/anchors/handShapes; OCE's data model has no authoring concept
+    # for it yet, so it was never emitted at all until now.
+    if levels[0].find('fretHandMutes') is None:
+        chords_index = list(levels[0]).index(levels[0].find('chords'))
+        levels[0].insert(chords_index + 1, ET.Element('fretHandMutes', count='0'))
     templates = root.findall('./chordTemplates/chordTemplate')
     for template in templates:
         reference = (template.get('chordName', '') + '_' +
@@ -380,8 +387,14 @@ def _chart(project, arr, song_id, arrangement_id, rows, role):
                 finger = int(template.get('finger' + str(string), '-1'))
                 if finger >= 0:
                     child.set('leftHand', str(finger))
-    for phrase in root.findall('./phrases/phrase'):
+    for index, phrase in enumerate(root.findall('./phrases/phrase')):
         phrase.set('maxDifficulty', '0')
+        # disparity/ignore/solo are RS2014-only (confirmed absent across all 28
+        # phrases in a real converted chart); color is cosmetic, never observed
+        # to affect timing/admission, so a stable cyclic index is safe here too.
+        for attribute in ('disparity', 'ignore', 'solo'):
+            phrase.attrib.pop(attribute, None)
+        phrase.set('color', str(index % 10))
     transcription = root.find('transcriptionTrack')
     if transcription is not None:
         root.remove(transcription)

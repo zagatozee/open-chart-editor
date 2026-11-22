@@ -167,6 +167,36 @@ class RPlusLocalTests(unittest.TestCase):
         self.assertNotIn('displayName', chord.attrib)
         self.assertIn('displayName', root.find('.//chordTemplate').attrib)
 
+    def test_level_carries_an_empty_frethandmutes_container_right_after_chords(self):
+        # Confirmed present (empty, count=0) in a real converted chart alongside
+        # notes/chords/anchors/handShapes, at this exact position; OCE's data
+        # model has no authoring concept for it, so it was never emitted at all.
+        source = project()
+        tree, _ = export_targets.rplus_local_folder(source, full_wem=WEM, preview_wem=WEM)
+        manifest = json.loads(tree.entries['manifest.json'])
+        chart_path = manifest['songs'][0]['arrangements'][0]['chart']
+        root = ET.fromstring(tree.entries[chart_path])
+        level = root.find('.//level')
+        tags = [c.tag for c in level]
+        self.assertIn('fretHandMutes', tags)
+        self.assertEqual(tags.index('fretHandMutes'), tags.index('chords') + 1)
+        self.assertEqual(level.find('fretHandMutes').get('count'), '0')
+
+    def test_phrases_have_no_rs2014_only_attributes_and_carry_a_cosmetic_color(self):
+        # Confirmed against a real converted chart's full attribute union across
+        # all 28 phrases: disparity/ignore/solo never appear; color does.
+        source = project()
+        source['arrangements'][0]['phrases'] = [{'time': 0, 'name': 'A'}, {'time': 5, 'name': 'B'}]
+        tree, _ = export_targets.rplus_local_folder(source, full_wem=WEM, preview_wem=WEM)
+        manifest = json.loads(tree.entries['manifest.json'])
+        chart_path = manifest['songs'][0]['arrangements'][0]['chart']
+        root = ET.fromstring(tree.entries[chart_path])
+        phrases = root.findall('./phrases/phrase')
+        for phrase in phrases:
+            for stale in ('disparity', 'ignore', 'solo'):
+                self.assertNotIn(stale, phrase.attrib)
+        self.assertEqual([p.get('color') for p in phrases], ['0', '1'])
+
     def test_dense_phrase_counts_chord_pitches_not_just_standalone_notes(self):
         # Observed live: the native admission density cap counts every chord
         # child as a pitch, not just standalone notes (chart_admission_audit.py
