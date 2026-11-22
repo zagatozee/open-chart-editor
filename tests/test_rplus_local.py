@@ -76,6 +76,34 @@ class RPlusLocalTests(unittest.TestCase):
                          'Open_00XXXX_XXXXXX')
         self.assertEqual(chord.get('refId'), 'Open_00XXXX_XXXXXX')
 
+    def test_rplus_chart_envelope_has_fields_the_shared_rs2014_writer_omits(self):
+        # Observed live: a chart missing these fails before reaching chart-note
+        # admission (stage 9), independent of whether the notes/chords are valid.
+        source = project()
+        tree, _ = export_targets.rplus_local_folder(source, full_wem=WEM, preview_wem=WEM)
+        manifest = json.loads(tree.entries['manifest.json'])
+        chart_path = manifest['songs'][0]['arrangements'][0]['chart']
+        chart = ET.fromstring(tree.entries[chart_path])
+        for tag in ('internalName', 'songNameSort', 'artistNameSort', 'albumNameSort',
+                    'wavefilepath', 'albumArt', 'lastConversionDateTime'):
+            element = chart.find(tag)
+            self.assertIsNotNone(element, f'{tag} missing from R+ chart envelope')
+        self.assertEqual(chart.findtext('songNameSort'), chart.findtext('title', '').lower())
+
+    def test_dense_phrase_counts_chord_pitches_not_just_standalone_notes(self):
+        # Observed live: the native admission density cap counts every chord
+        # child as a pitch, not just standalone notes (chart_admission_audit.py
+        # agrees; a phrase under the cap by note count alone can still exceed it).
+        source = project()
+        arr = source['arrangements'][0]
+        arr['chord_templates'] = [{'name': 'Open', 'frets': [0, 0, 0, -1, -1, -1], 'fingers': [-1] * 6}]
+        arr['chords'] = [{'time': i * .2, 'chord_id': 0,
+                          'notes': [{'string': s, 'fret': 0, 'sustain': .05, 'techniques': {}} for s in (0, 1, 2)]}
+                         for i in range(90)]
+        with self.assertRaises(pack_io.ProjectError) as caught:
+            export_targets.rplus_local_folder(source, full_wem=WEM, preview_wem=WEM)
+        self.assertIn('pitches', str(caught.exception))
+
     def test_fretted_chord_without_authored_fingers_is_rejected(self):
         source = project()
         arr = source['arrangements'][0]

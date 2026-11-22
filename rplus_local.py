@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import base64
 import copy
+import datetime
 import hashlib
 import io
 import json
@@ -27,6 +28,23 @@ except ImportError:
 RESOURCES = Path(__file__).with_name('rplus_resources')
 EVIDENCE = json.loads((RESOURCES / 'installed-gear-contracts.json').read_text(encoding='utf-8'))
 ZERO = '00000000-0000-0000-0000-000000000000'
+_SORT_RE = re.compile(r'[^a-z0-9]')
+
+
+def _sort_key(text):
+    return _SORT_RE.sub('', str(text).lower())
+
+
+def _insert_after(root, tag, text, after_tag):
+    element = root.find(tag)
+    if element is not None:
+        return element
+    element = ET.Element(tag)
+    element.text = text
+    anchor = root.find(after_tag)
+    index = list(root).index(anchor) + 1 if anchor is not None else len(root)
+    root.insert(index, element)
+    return element
 
 
 def _json(value):
@@ -159,13 +177,16 @@ def _admission(root):
         issues.append('Standalone note onset falls outside the declared song length')
     if any(start < 0 or start > duration for start in phrases):
         issues.append('Phrase iteration falls outside the declared song length')
-    for index, start in enumerate(phrases):
-        end = phrases[index + 1] if index + 1 < len(phrases) else duration
-        count = sum(start <= float(n.get('time', 0)) < end for n in notes)
-        if count > 256:
-            issues.append(f'Phrase at {start:.3f}s has {count} standalone notes; split at an authored beat before R+ export')
     templates = root.findall('./chordTemplates/chordTemplate')
     chords = root.findall('./levels/level/chords/chord')
+    chord_pitch_counts = [(float(chord.get('time', 0)), len(chord.findall('chordNote'))) for chord in chords]
+    for index, start in enumerate(phrases):
+        end = phrases[index + 1] if index + 1 < len(phrases) else duration
+        note_count = sum(start <= float(n.get('time', 0)) < end for n in notes)
+        chord_pitches = sum(pitches for time, pitches in chord_pitch_counts if start <= time < end)
+        count = note_count + chord_pitches
+        if count > 256:
+            issues.append(f'Phrase at {start:.3f}s has {count} pitches ({note_count} standalone notes, {chord_pitches} chord pitches); split at an authored beat before R+ export')
     if any(float(chord.get('time', '0')) < 0 or float(chord.get('time', '0')) > duration for chord in chords):
         issues.append('Chord onset falls outside the declared song length')
     for chord in chords:
@@ -215,6 +236,17 @@ def _chart(project, arr, song_id, arrangement_id, rows, role):
     if instrument is None:
         instrument = ET.SubElement(root, 'instrument')
     instrument.text = 'Bass' if role == 'bass' else 'Guitar'
+    # Fields the admitted R+ envelope carries that the shared RS2014 writer never emits;
+    # observed live as required for the client to pass its own earlier validation stage
+    # before reaching chart-note admission (stage 9, AD_Noteway_Create).
+    title, artist, album = root.findtext('title', ''), root.findtext('artistName', ''), root.findtext('albumName', '')
+    _insert_after(root, 'internalName', re.sub(r'[^A-Za-z0-9]', '', title) or 'Song', 'arrangementId')
+    _insert_after(root, 'songNameSort', _sort_key(title), 'title')
+    _insert_after(root, 'artistNameSort', _sort_key(artist), 'artistName')
+    _insert_after(root, 'albumNameSort', _sort_key(album), 'albumName')
+    _insert_after(root, 'wavefilepath', '', 'albumYear')
+    _insert_after(root, 'albumArt', '', 'wavefilepath')
+    _insert_after(root, 'lastConversionDateTime', datetime.datetime.now().strftime('%m-%d-%y %H:%M'), 'albumArt')
     for tag in ('tonebase', 'tonea', 'toneb', 'tonec', 'toned', 'tones', 'toneIterations', 'instrumentTone'):
         for element in root.findall(tag):
             root.remove(element)
