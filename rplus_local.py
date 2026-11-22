@@ -38,6 +38,19 @@ _SORT_RE = re.compile(r'[^a-z0-9]')
 # denominator=4 fraction table applies to OCE's own output.
 _BEAT_FRACTIONS = json.loads((RESOURCES / 'native-beat-fractions.json').read_text(encoding='utf-8'))['default_fraction_values']
 _GRID_EPSILON = 0.002
+# Exact top-level element order from the official converter's own R+ chart
+# template (portable_cdlc/converter/resources/schema.xml in the sibling R+ CDLC
+# repo); every decompiled native parser traced so far searches children by tag
+# name rather than position, so this is a belt-and-braces match rather than a
+# confirmed requirement. Any tag not in this list sorts last, keeping its
+# relative order stable rather than raising.
+_CANONICAL_ELEMENT_ORDER = ['songId', 'arrangementId', 'title', 'arrangement', 'instrument', 'offset',
+                            'centOffset', 'songLength', 'internalName', 'songNameSort', 'startBeat',
+                            'averageTempo', 'wavefilepath', 'tuning', 'capo', 'artistName', 'artistNameSort',
+                            'albumName', 'albumNameSort', 'albumYear', 'albumArt', 'lastConversionDateTime',
+                            'instrumentTone', 'toneIterations', 'phrases', 'phraseIterations',
+                            'phraseProperties', 'chordTemplates', 'ebeats', 'sections', 'events',
+                            'transcriptionTrack', 'levels']
 
 
 def _sort_key(text):
@@ -326,7 +339,12 @@ def _chart(project, arr, song_id, arrangement_id, rows, role):
     _insert_after(root, 'wavefilepath', '', 'albumYear')
     _insert_after(root, 'albumArt', '', 'wavefilepath')
     _insert_after(root, 'lastConversionDateTime', datetime.datetime.now().strftime('%m-%d-%y %H:%M'), 'albumArt')
-    for tag in ('tonebase', 'tonea', 'toneb', 'tonec', 'toned', 'tones', 'toneIterations', 'instrumentTone'):
+    # arrangementProperties/part/newLinkedDiffs/linkedDiffs are RS2014-only fields
+    # the shared writer emits that no genuine R+ chart carries (confirmed against
+    # the official converter's own schema.xml template and a real converted
+    # chart), left over unpruned until now alongside the tone fields below.
+    for tag in ('tonebase', 'tonea', 'toneb', 'tonec', 'toned', 'tones', 'toneIterations', 'instrumentTone',
+                'arrangementProperties', 'part', 'newLinkedDiffs', 'linkedDiffs'):
         for element in root.findall(tag):
             root.remove(element)
     ET.SubElement(root, 'instrumentTone', id=ZERO)
@@ -372,6 +390,8 @@ def _chart(project, arr, song_id, arrangement_id, rows, role):
     issues = _admission(root)
     if issues:
         raise pack_io.ProjectError('R+ chart admission review: ' + '; '.join(issues))
+    root[:] = sorted(root, key=lambda element: _CANONICAL_ELEMENT_ORDER.index(element.tag)
+                      if element.tag in _CANONICAL_ELEMENT_ORDER else len(_CANONICAL_ELEMENT_ORDER))
     ET.indent(root, space='    ')
     return ET.tostring(root, encoding='utf-8', xml_declaration=True), grid_audit
 

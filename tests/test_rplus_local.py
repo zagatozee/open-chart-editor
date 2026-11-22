@@ -136,6 +136,21 @@ class RPlusLocalTests(unittest.TestCase):
         self.assertAlmostEqual(float(tone_change.get('startTime')), 0.125, places=3)
         self.assertEqual({entry['kind'] for entry in audit}, {'note', 'toneIteration'})
 
+    def test_chart_has_no_rs2014_only_elements_and_matches_the_canonical_r_plus_element_order(self):
+        # Confirmed against the official converter's own resources/schema.xml and
+        # a real converted chart for the same song: a genuine R+ chart never has
+        # arrangementProperties/part/newLinkedDiffs/linkedDiffs, and lists its
+        # top-level elements in exactly rplus_local._CANONICAL_ELEMENT_ORDER.
+        source = project()
+        tree, _ = export_targets.rplus_local_folder(source, full_wem=WEM, preview_wem=WEM)
+        manifest = json.loads(tree.entries['manifest.json'])
+        chart_path = manifest['songs'][0]['arrangements'][0]['chart']
+        root = ET.fromstring(tree.entries[chart_path])
+        tags = [child.tag for child in root]
+        for stale in ('arrangementProperties', 'part', 'newLinkedDiffs', 'linkedDiffs'):
+            self.assertNotIn(stale, tags)
+        self.assertEqual(tags, rplus_local._CANONICAL_ELEMENT_ORDER)
+
     def test_dense_phrase_counts_chord_pitches_not_just_standalone_notes(self):
         # Observed live: the native admission density cap counts every chord
         # child as a pitch, not just standalone notes (chart_admission_audit.py
