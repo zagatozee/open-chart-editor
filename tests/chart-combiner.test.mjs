@@ -113,6 +113,24 @@ test('buildCombinedProject: three clips with three distinct tones all survive, t
  assert.deepEqual(project.sections.map(s=>s.name),['A - Full song','B - Full song','C - Full song']);
 });
 
+test('buildCombinedProject carries the first source cover forward, so the album export is not silently blank art',()=>{
+ const make=(cover)=>{const p=makeProject();p.duration=4;p.sections=[];const lead=makeArrangement('guitar');lead.name='Lead';lead.notes=[makeNote(lead,0,0,3,.25)];p.arrangements=[lead];if(cover)p.cover=cover;return p;};
+ const withCover=make({name:'cover.png',data:'ZmFrZS1wbmctYnl0ZXM='});
+ const withoutCover=make(null);
+ const clips=[
+  {sourceProject:withoutCover,label:'A - Full song',start:0,end:4},
+  {sourceProject:withCover,label:'B - Full song',start:0,end:4},
+ ];
+ const {project}=buildCombinedProject(clips,{padding:0,fadeIn:0,fadeOut:0});
+ assert.deepEqual(project.cover,{name:'cover.png',data:'ZmFrZS1wbmctYnl0ZXM='});
+});
+
+test('buildCombinedProject leaves cover unset when no source has one',()=>{
+ const p=makeProject();p.duration=4;p.sections=[];const lead=makeArrangement('guitar');lead.name='Lead';lead.notes=[makeNote(lead,0,0,3,.25)];p.arrangements=[lead];
+ const {project}=buildCombinedProject([{sourceProject:p,label:'A - Full song',start:0,end:4}],{padding:0,fadeIn:0,fadeOut:0});
+ assert.equal(project.cover,undefined);
+});
+
 test('combined clips start with the source tone active at the cut and retain distinct same-name gear',()=>{
  const make=(amp,second=false)=>{const p=makeProject(),a=makeArrangement('guitar');p.duration=8;p.sections=[];a.name='Lead';a.notes=[makeNote(a,3,0,3,.1),makeNote(a,6,0,5,.1)];a.tones={base:'Shared',changes:second?[]:[{time:2,name:'Boost'},{time:5,name:'Shared'}],definitions:{Shared:{Key:'shared',Name:'Shared',Volume:-12,GearList:{Amp:{Key:amp,Type:'Amps',KnobValues:{}}}},Boost:{Key:'boost',Name:'Boost',Volume:-12,GearList:{Amp:{Key:'boost-amp',Type:'Amps',KnobValues:{}}}}}};p.arrangements=[a];return p;};
  const first=make('amp-one'),second=make('amp-two',true);

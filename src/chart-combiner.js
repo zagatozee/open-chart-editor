@@ -174,6 +174,11 @@ export function buildCombinedProject(clips,{padding=1,fadeIn=0.5,fadeOut=0.5,sil
  if(!clips.length)throw Error('Add at least one clip before building a combined project');
  const parts=new Set(includeParts);
  const project=makeProject();project.arrangements=[];project.sections=[];project.title='Combined chart';project.artist='';
+ // Carry a real cover forward from the first source that has one, so a combined
+ // project isn't silently exported with the neutral no-art placeholder just
+ // because nobody set one by hand after combining.
+ const coverSource=clips.find(clip=>clip.sourceProject?.cover);
+ if(coverSource)project.cover={...coverSource.sourceProject.cover};
  const warnings=[];
  const destinations=new Map(); // categoryForArrangement(sourceArr) -> {arr, tuningSignature}
  let cursor=0;const audioClips=[];
