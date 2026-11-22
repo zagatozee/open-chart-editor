@@ -151,6 +151,22 @@ class RPlusLocalTests(unittest.TestCase):
             self.assertNotIn(stale, tags)
         self.assertEqual(tags, rplus_local._CANONICAL_ELEMENT_ORDER)
 
+    def test_chord_elements_never_carry_displayname_only_chordtemplate_does(self):
+        # Confirmed against a real converted chart's full attribute union across
+        # all 372 chords: displayName never appears on <chord>, only on
+        # <chordTemplate>. OCE previously duplicated it onto every chord instance.
+        source = project()
+        source['arrangements'][0]['chord_templates'] = [{'name': 'Open', 'frets': [0, 0, 0, -1, -1, -1], 'fingers': [-1] * 6}]
+        source['arrangements'][0]['chords'] = [{'time': 0, 'chord_id': 0,
+                                                 'notes': [{'string': s, 'fret': 0, 'sustain': 0, 'techniques': {}} for s in (0, 1, 2)]}]
+        tree, _ = export_targets.rplus_local_folder(source, full_wem=WEM, preview_wem=WEM)
+        manifest = json.loads(tree.entries['manifest.json'])
+        chart_path = manifest['songs'][0]['arrangements'][0]['chart']
+        root = ET.fromstring(tree.entries[chart_path])
+        chord = root.find('.//chord')
+        self.assertNotIn('displayName', chord.attrib)
+        self.assertIn('displayName', root.find('.//chordTemplate').attrib)
+
     def test_dense_phrase_counts_chord_pitches_not_just_standalone_notes(self):
         # Observed live: the native admission density cap counts every chord
         # child as a pitch, not just standalone notes (chart_admission_audit.py

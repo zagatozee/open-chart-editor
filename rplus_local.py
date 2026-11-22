@@ -287,8 +287,8 @@ def _admission(root):
             issues.append('Chord references a missing template')
             continue
         template = templates[index]
-        if not template.get('refId') or chord.get('refId') != template.get('refId') or chord.get('displayName') != template.get('displayName'):
-            issues.append('Chord/template reference and display name must agree')
+        if not template.get('refId') or chord.get('refId') != template.get('refId'):
+            issues.append('Chord/template reference must agree')
         for child in chord.findall('chordNote'):
             string = int(child.get('string', '-1'))
             if not 0 <= string < 6:
@@ -369,7 +369,10 @@ def _chart(project, arr, song_id, arrangement_id, rows, role):
             continue
         template = templates[index]
         chord.set('refId', template.get('refId'))
-        chord.set('displayName', template.get('displayName', ''))
+        # Confirmed against a real converted chart's full attribute union (372
+        # chords, every one): displayName is a chordTemplate-only field. No
+        # genuine R+ chord instance ever carries it.
+        chord.attrib.pop('displayName', None)
         for child in chord.findall('chordNote'):
             child.set('time', chord.get('time'))
             string = int(child.get('string', '-1'))
