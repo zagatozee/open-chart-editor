@@ -2520,11 +2520,22 @@ def save_xml(project, arrangement_id=None, *, rs7x=False, rplus_native=False):
         el.extend(items)
         return el
     # RS2014's schema carries a per-beat `denominator` (4 = an authored beat, 8 = a
-    # finer snap-grid subdivision some native validators interpolate between beats).
-    # OCE emits one ebeat per authored beat position with no synthetic subdivisions,
-    # so every ebeat is honestly a "4" here - this attribute was previously omitted
-    # entirely, unlike every real RS2014/R+ chart, which always carries it.
-    container(root,'ebeats',[ET.Element('ebeat',{**{k:_attr(v) for k,v in b.items() if k in ('time','measure')},'denominator':'4'}) for b in beats])
+    # finer snap-grid subdivision some native validators interpolate between beats),
+    # `bpm` (the instantaneous tempo implied by the gap to the next beat), `newGroup`
+    # (always "1" here - OCE never inserts the synthetic subdivision beats that would
+    # ever need "0"), and `mainTempoLock` (confirmed present only on the very first
+    # ebeat in a real chart). All four were previously omitted entirely.
+    def _ebeat(index,b):
+        time=float(b.get('time',0))
+        if index+1<len(beats):interval=float(beats[index+1].get('time',0))-time
+        elif index>0:interval=time-float(beats[index-1].get('time',0))
+        else:interval=0
+        bpm=60/interval if interval>1e-9 else 120.0
+        attrs={**{k:_attr(v) for k,v in b.items() if k in ('time','measure')},
+               'denominator':'4','newGroup':'1','bpm':f'{bpm:.6f}'}
+        if index==0:attrs['mainTempoLock']='1'
+        return ET.Element('ebeat',attrs)
+    container(root,'ebeats',[_ebeat(i,b) for i,b in enumerate(beats)])
     container(root,'sections',[ET.Element('section',name=str(s.get('name','verse')),number=str(s.get('number',1)),startTime=str(s.get('start_time',s.get('time',0)))) for s in project.get('sections',[])])
     templates = []
     for template in arr.get('chord_templates',[]):

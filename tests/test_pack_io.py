@@ -870,6 +870,14 @@ class PackIOTests(unittest.TestCase):
         # finer snap-grid subdivision between it and the next); OCE previously omitted
         # it from every ebeat entirely.
         self.assertTrue(all(b.get('denominator')=='4' for b in root.findall('./ebeats/ebeat')))
+        # Confirmed against a real converted chart: newGroup is always "1" for
+        # OCE's non-subdivided beats, bpm is the instantaneous tempo implied by
+        # the gap to the next beat, and mainTempoLock appears only on the first.
+        ebeats=root.findall('./ebeats/ebeat')
+        self.assertTrue(all(b.get('newGroup')=='1' for b in ebeats))
+        self.assertEqual(ebeats[0].get('mainTempoLock'),'1')
+        self.assertTrue(all(b.get('mainTempoLock') is None for b in ebeats[1:]))
+        self.assertAlmostEqual(float(ebeats[0].get('bpm')),240.0)
         loaded=p.load_xml(ET.tostring(root))
         self.assertEqual(loaded['time_signatures'],song['time_signatures'])
         self.assertEqual(loaded['beats'][0]['denominator'],8)
