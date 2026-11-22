@@ -7,6 +7,7 @@ never reaches into that workspace at runtime.
 from __future__ import annotations
 
 import base64
+import bisect
 import copy
 import datetime
 import hashlib
@@ -29,10 +30,88 @@ RESOURCES = Path(__file__).with_name('rplus_resources')
 EVIDENCE = json.loads((RESOURCES / 'installed-gear-contracts.json').read_text(encoding='utf-8'))
 ZERO = '00000000-0000-0000-0000-000000000000'
 _SORT_RE = re.compile(r'[^a-z0-9]')
+# Rocksmith+'s native timing validator (reverse-engineered offline, see
+# rplus_resources/README.md) snaps note/chord onsets and sustain endpoints to one
+# of these fractional positions between consecutive beats; anything more than
+# _GRID_EPSILON off the nearest one is a "modeled mismatch". OCE writes
+# denominator="4" on every ebeat (no synthetic subdivision beats), so only the
+# denominator=4 fraction table applies to OCE's own output.
+_BEAT_FRACTIONS = json.loads((RESOURCES / 'native-beat-fractions.json').read_text(encoding='utf-8'))['default_fraction_values']
+_GRID_EPSILON = 0.002
 
 
 def _sort_key(text):
     return _SORT_RE.sub('', str(text).lower())
+
+
+def _nearest_grid_time(beats, time):
+    """Nearest valid native beat-grid position to `time`; `time` itself if outside
+    the chart's own beat range entirely (nothing to snap to there)."""
+    if len(beats) < 2 or time <= beats[0] or time >= beats[-1]:
+        return time
+    index = bisect.bisect_right(beats, time) - 1
+    lo, hi = beats[index], beats[index + 1]
+    if hi <= lo:
+        return time
+    candidates = {lo, hi}
+    candidates.update(lo + fraction * (hi - lo) for fraction in _BEAT_FRACTIONS)
+    return min(candidates, key=lambda candidate: (abs(candidate - time), -candidate))
+
+
+def _snap_chart_to_grid(root):
+    """Snap every note/chord onset, sustain-derived end time and tone-change start
+    time to the nearest native beat-grid position (see _nearest_grid_time). Returns
+    an audit list of every adjustment actually made. Never produces a negative
+    sustain: a note whose snapped end would precede its snapped onset is left
+    completely untouched instead, exactly as the reference offline timing model
+    already treats that case (see rplus_resources/README.md)."""
+    beats = sorted(float(b.get('time', 0)) for b in root.findall('./ebeats/ebeat'))
+    audit = []
+
+    def record(kind, old_time, new_time, old_sustain=None, new_sustain=None):
+        if abs(new_time - old_time) < 1e-9 and (old_sustain is None or abs(new_sustain - old_sustain) < 1e-9):
+            return
+        entry = {'kind': kind, 'time': old_time, 'newTime': new_time}
+        if old_sustain is not None:
+            entry.update(sustain=old_sustain, newSustain=new_sustain)
+        audit.append(entry)
+
+    for note in root.findall('./levels/level/notes/note'):
+        time = float(note.get('time', 0))
+        sustain = float(note.get('sustain', 0))
+        new_time = _nearest_grid_time(beats, time)
+        new_sustain = sustain
+        if sustain > 0:
+            new_sustain = _nearest_grid_time(beats, time + sustain) - new_time
+            if new_sustain < 0:
+                continue
+        record('note', time, new_time, sustain or None, new_sustain if sustain else None)
+        note.set('time', f'{new_time:.6f}')
+        if sustain > 0:
+            note.set('sustain', f'{new_sustain:.6f}')
+    for chord in root.findall('./levels/level/chords/chord'):
+        time = float(chord.get('time', 0))
+        new_time = _nearest_grid_time(beats, time)
+        record('chord', time, new_time)
+        chord.set('time', f'{new_time:.6f}')
+        for child in chord.findall('chordNote'):
+            child.set('time', chord.get('time'))
+            if child.get('sustain') is None:
+                continue
+            sustain = float(child.get('sustain', 0))
+            if sustain <= 0:
+                continue
+            new_sustain = _nearest_grid_time(beats, time + sustain) - new_time
+            if new_sustain < 0:
+                continue
+            record('chordNote', time, new_time, sustain, new_sustain)
+            child.set('sustain', f'{new_sustain:.6f}')
+    for iteration in root.findall('./toneIterations/toneIteration'):
+        time = float(iteration.get('startTime', 0))
+        new_time = _nearest_grid_time(beats, time)
+        record('toneIteration', time, new_time)
+        iteration.set('startTime', f'{new_time:.3f}')
+    return audit
 
 
 def _insert_after(root, tag, text, after_tag):
@@ -289,11 +368,12 @@ def _chart(project, arr, song_id, arrangement_id, rows, role):
     for container in root.iter():
         if 'count' in container.attrib:
             container.set('count', str(len(container)))
+    grid_audit = _snap_chart_to_grid(root) if arr.get('_rplus_grid_snap', True) else []
     issues = _admission(root)
     if issues:
         raise pack_io.ProjectError('R+ chart admission review: ' + '; '.join(issues))
     ET.indent(root, space='    ')
-    return ET.tostring(root, encoding='utf-8', xml_declaration=True)
+    return ET.tostring(root, encoding='utf-8', xml_declaration=True), grid_audit
 
 
 def export(project, *, full_wem=None, preview_wem=None):
@@ -325,13 +405,13 @@ def export(project, *, full_wem=None, preview_wem=None):
                            'arrangements': playable}, sort_keys=True, default=str, separators=(',', ':'))
     song_id = stable(hashlib.sha256(identity.encode()).hexdigest() + ':' +
                      hashlib.sha256(full).hexdigest() + ':' + hashlib.sha256(preview).hexdigest() + ':' + hashlib.sha256(cover).hexdigest())
-    arrangements, tone_files, audit = [], {}, []
+    arrangements, tone_files, audit, grid_audit = [], {}, [], []
     for arr in playable:
         role = pack_io.arrangement_role(arr)
         arrangement_id = stable(song_id + ':' + str(arr['id']) + ':' + json.dumps(arr, sort_keys=True, default=str))
         responses, tone_audit, rows = _tone_timeline(arr, role)
         chart_path = 'charts/' + role + '-' + arrangement_id + '.xml'
-        files[chart_path] = _chart(project, arr, song_id, arrangement_id, rows, role)
+        files[chart_path], arr_grid_audit = _chart(project, arr, song_id, arrangement_id, rows, role)
         for tone_id, response in responses.items():
             path = 'tones/tone_' + tone_id + '.json'
             data = _json(response)
@@ -344,6 +424,7 @@ def export(project, *, full_wem=None, preview_wem=None):
                              'centOffset': arr.get('centOffset', 0.0), 'is_free_play': True,
                              'tone_ids': sorted(responses)})
         audit.extend({'arrangementId': arrangement_id, **item} for item in tone_audit)
+        grid_audit.extend({'arrangementId': arrangement_id, **item} for item in arr_grid_audit)
     files.update(tone_files)
     tone_map = {path.removeprefix('tones/tone_').removesuffix('.json'): path for path in sorted(tone_files)}
     manifest = {'schema': 1, 'path_base': 'manifest_directory', 'songs': [{
@@ -358,4 +439,6 @@ def export(project, *, full_wem=None, preview_wem=None):
               'fallbackCount': sum(bool(item['fallback']) for item in audit),
               'liveValidated': False}
     files['tone-audit.json'] = _json(report)
+    files['grid-snap-audit.json'] = _json({'format': 'rplus-grid-snap-audit', 'songId': song_id,
+                                            'adjustmentCount': len(grid_audit), 'adjustments': grid_audit})
     return files, report

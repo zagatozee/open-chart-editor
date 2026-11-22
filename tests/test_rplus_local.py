@@ -10,6 +10,7 @@ from PIL import Image
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import export_targets
 import pack_io
+import rplus_local
 
 
 WEM = b'RIFF' + b'\x18\x00\x00\x00' + b'WAVEfmt ' + b'\x10\x00\x00\x00' + b'\xff\xff' + b'\x00' * 10
@@ -106,6 +107,34 @@ class RPlusLocalTests(unittest.TestCase):
             self.assertEqual(sorted(h.get('hero') for h in hero_levels), ['1', '2', '3'])
             for hero_level in hero_levels:
                 self.assertEqual(hero_level.get('difficulty'), chart.find('./levels/level').get('difficulty'))
+
+    def test_nearest_grid_time_snaps_within_the_beat_interval(self):
+        # Reverse-engineered: Rocksmith+'s native timing validator (see
+        # rplus_resources/README.md) accepts only these fractional positions
+        # between consecutive beats for denominator=4 charts.
+        beats = [0.0, 0.5]
+        self.assertAlmostEqual(rplus_local._nearest_grid_time(beats, 0.124), 0.125)
+        self.assertEqual(rplus_local._nearest_grid_time(beats, 0.25), 0.25)
+        # Outside the chart's own beat range: left untouched, nothing to snap to.
+        self.assertEqual(rplus_local._nearest_grid_time(beats, 10.0), 10.0)
+
+    def test_snap_chart_to_grid_moves_off_grid_notes_and_tone_changes_and_audits_it(self):
+        chart = ET.fromstring('''<song>
+            <ebeats count="2"><ebeat time="0" denominator="4" /><ebeat time="0.5" denominator="4" /></ebeats>
+            <levels count="1"><level difficulty="0">
+                <notes count="1"><note time="0.124" sustain="0.249" /></notes>
+                <chords count="0"></chords>
+            </level></levels>
+            <toneIterations count="1"><toneIteration startTime="0.124" toneId="t" /></toneIterations>
+        </song>''')
+        audit = rplus_local._snap_chart_to_grid(chart)
+        note = chart.find('.//note')
+        self.assertAlmostEqual(float(note.get('time')), 0.125)
+        # onset 0.125 + original sustain 0.249 = 0.374 ~ end 0.373, snapping to 0.375
+        self.assertAlmostEqual(float(note.get('sustain')), 0.25)
+        tone_change = chart.find('.//toneIteration')
+        self.assertAlmostEqual(float(tone_change.get('startTime')), 0.125, places=3)
+        self.assertEqual({entry['kind'] for entry in audit}, {'note', 'toneIteration'})
 
     def test_dense_phrase_counts_chord_pitches_not_just_standalone_notes(self):
         # Observed live: the native admission density cap counts every chord
