@@ -191,6 +191,24 @@ class RPlusLocalTests(unittest.TestCase):
                 self.assertNotIn(stale, phrase.attrib)
         self.assertEqual([p.get('color') for p in phrases], ['0', '1'])
 
+    def test_decimal_values_are_formatted_to_exactly_three_places(self):
+        # Confirmed against a real, live-confirmed-loading chart: 2756 of 2757
+        # decimal-valued fields use exactly three decimal places (never six,
+        # never an unpadded single digit); a strict native parser may reject
+        # OCE's previous varying formatting.
+        source = project()
+        tree, _ = export_targets.rplus_local_folder(source, full_wem=WEM, preview_wem=WEM)
+        manifest = json.loads(tree.entries['manifest.json'])
+        chart_path = manifest['songs'][0]['arrangements'][0]['chart']
+        root = ET.fromstring(tree.entries[chart_path])
+        for tag in ('averageTempo', 'offset', 'startBeat'):
+            element = root.find(tag)
+            self.assertRegex(element.text, r'^-?\d+\.\d{3}$', f'{tag}={element.text!r}')
+        for element in root.iter():
+            for key, value in element.attrib.items():
+                if rplus_local._DECIMAL_RE.match(value):
+                    self.assertRegex(value, r'^-?\d+\.\d{3}$', f'{element.tag}@{key}={value!r}')
+
     def test_dense_phrase_counts_chord_pitches_not_just_standalone_notes(self):
         # Observed live: the native admission density cap counts every chord
         # child as a pitch, not just standalone notes (chart_admission_audit.py

@@ -312,6 +312,28 @@ def _admission(root):
     return sorted(set(issues))
 
 
+_DECIMAL_RE = re.compile(r'^-?\d+\.\d+$')
+# These top-level elements carry a float value as text (not an attribute) and
+# are always formatted to three decimals in a real chart, even when zero
+# (confirmed: startBeat/averageTempo/offset are "0.000", never bare "0").
+_DECIMAL_TEXT_TAGS = ('songLength', 'averageTempo', 'offset', 'startBeat')
+
+
+def _normalize_decimals(root):
+    """Every decimal-valued attribute in a real chart is formatted to exactly
+    three decimal places (confirmed: 2756 of 2757 such values in a real,
+    live-confirmed-loading chart); OCE's own formatting varies (6 decimals,
+    or an unpadded single digit), which a strict native parser may reject."""
+    for element in root.iter():
+        for key, value in element.attrib.items():
+            if _DECIMAL_RE.match(value):
+                element.set(key, f'{float(value):.3f}')
+    for tag in _DECIMAL_TEXT_TAGS:
+        element = root.find(tag)
+        if element is not None and element.text is not None:
+            element.text = f'{float(element.text):.3f}'
+
+
 def _chart(project, arr, song_id, arrangement_id, rows, role):
     root = ET.fromstring(pack_io.save_xml(copy.deepcopy(project), arr['id'], rplus_native=True))
     root.set('version', '19')
@@ -425,6 +447,7 @@ def _chart(project, arr, song_id, arrangement_id, rows, role):
     issues = _admission(root)
     if issues:
         raise pack_io.ProjectError('R+ chart admission review: ' + '; '.join(issues))
+    _normalize_decimals(root)
     root[:] = sorted(root, key=lambda element: _CANONICAL_ELEMENT_ORDER.index(element.tag)
                       if element.tag in _CANONICAL_ELEMENT_ORDER else len(_CANONICAL_ELEMENT_ORDER))
     ET.indent(root, space='    ')
