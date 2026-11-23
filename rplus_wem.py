@@ -4,9 +4,13 @@ from __future__ import annotations
 
 import os
 import json
+import re
 import shutil
+import struct
 import subprocess
+import sys
 import tempfile
+import zipfile
 from pathlib import Path
 
 try:
@@ -23,6 +27,95 @@ def encoder_executable():
         if candidate and Path(candidate).is_file():
             return str(candidate)
     return None
+
+
+# The bundled Rust encoder (above) produces .wem files that pass its own
+# self-check but are not actually decodable by the real codec (confirmed with
+# vgmstream, reproducible even on a trivial synthetic tone). When a local
+# Wwise authoring install is available, prefer invoking it directly instead -
+# it is Audiokinetic's own real encoder, correct by construction. The approach
+# (a minimal pre-built Wwise project template with one audio slot, converted
+# with `generate-soundbank`, then a required header byte-patch on the result)
+# is copied from the long-established, MIT-licensed Rocksmith2014.NET/DLCBuilder
+# project (github.com/iminashi/Rocksmith2014.NET, src/Rocksmith2014.Audio/Wwise),
+# which has produced valid RS2014/R+ WEM files this way for years; see
+# rplus_resources/wwise-templates/LICENSE-rocksmith2014.net.txt. Live-verified
+# on this machine's Wwise 2023.1.19.8928 install: vgmstream decodes the result
+# cleanly with the exact source duration, unlike the bundled Rust encoder's
+# output for the same input.
+_WWISE_TEMPLATE_VERSIONS = {2023: 'wwise2023.zip', 2022: 'wwise2022.zip',
+                            2021: 'wwise2021.zip', 2019: 'wwise2019.zip'}
+
+
+def _wwise_root_candidates():
+    configured = os.environ.get('OCE_RPLUS_WWISE_ROOT') or os.environ.get('WWISEROOT')
+    if configured:
+        yield Path(configured)
+    pattern = re.compile(r'20(19|21|22|23)')
+    bases = []
+    if os.name == 'nt':
+        for env in ('ProgramFiles(x86)', 'ProgramFiles'):
+            if os.environ.get(env):
+                bases.append(Path(os.environ[env]) / 'Audiokinetic')
+        for drive in 'CDEFGH':
+            bases.append(Path(f'{drive}:/Audiokinetic'))
+    elif sys.platform == 'darwin':
+        bases.append(Path('/Applications/Audiokinetic'))
+    for base in bases:
+        if base.is_dir():
+            for child in sorted(base.iterdir(), reverse=True):
+                if child.is_dir() and pattern.search(child.name):
+                    yield child
+
+
+def wwise_executable():
+    """Path to a local Wwise authoring install's console executable, if any."""
+    for root in _wwise_root_candidates():
+        if os.name == 'nt':
+            candidate = root / 'Authoring' / 'x64' / 'Release' / 'bin' / 'WwiseConsole.exe'
+        elif sys.platform == 'darwin':
+            candidate = root / 'Wwise.app' / 'Contents' / 'Tools' / 'WwiseConsole.sh'
+        else:
+            return None
+        if candidate.is_file():
+            return str(candidate)
+    return None
+
+
+def _wwise_template_path(cli_path):
+    match = re.search(r'20(19|21|22|23)', cli_path)
+    year = int('20' + match.group(1)) if match else 2023
+    name = _WWISE_TEMPLATE_VERSIONS.get(year, 'wwise2023.zip')
+    return Path(__file__).with_name('rplus_resources') / 'wwise-templates' / name
+
+
+def _wwise_fix_header(path):
+    """The raw generate-soundbank output needs this one field patched to be a
+    valid streamed-media WEM; confirmed required (the unpatched value differs)
+    and confirmed sufficient (vgmstream decodes the patched file cleanly)."""
+    with open(path, 'r+b') as handle:
+        handle.seek(40)
+        handle.write(struct.pack('<I', 3))
+
+
+def _wwise_convert(cli_path, source_wav, label):
+    template_zip = _wwise_template_path(cli_path)
+    if not template_zip.is_file():
+        raise pack_io.ProjectError('Missing bundled Wwise project template: ' + template_zip.name)
+    with tempfile.TemporaryDirectory(prefix='oce-rplus-wwise-') as directory:
+        project_dir = Path(directory) / 'project'
+        with zipfile.ZipFile(template_zip) as archive:
+            archive.extractall(project_dir)
+        shutil.copy(source_wav, project_dir / 'Originals' / 'SFX' / 'Audio.wav')
+        _run([cli_path, 'generate-soundbank', str(project_dir / 'Template.wproj'),
+              '--platform', 'Windows', '--language', 'English(US)', '--no-decode', '--quiet'],
+             label + ' Wwise conversion')
+        cache = project_dir / '.cache' / 'Windows' / 'SFX'
+        generated = next(cache.glob('*.wem'), None) if cache.is_dir() else None
+        if generated is None:
+            raise pack_io.ProjectError(label + ' Wwise conversion produced no WEM output')
+        _wwise_fix_header(generated)
+        return generated.read_bytes()
 
 
 def _run(command, label):
@@ -60,27 +153,36 @@ def _copyable_vorbis(source):
 def encode_pair(source, *, preview=True):
     """Encode owned local audio to a full and optional first-30-second preview WEM."""
     ffmpeg = shutil.which('ffmpeg')
-    encoder = encoder_executable()
-    if not ffmpeg or not encoder:
-        missing = 'FFmpeg' if not ffmpeg else 'the optional R+ WEM encoder'
-        raise pack_io.ProjectError('Automatic R+ audio export needs ' + missing +
-                                   '; build tools/rplus-wem-encoder or select existing WEM files')
+    if not ffmpeg:
+        raise pack_io.ProjectError('Automatic R+ audio export needs FFmpeg; select existing WEM files instead')
+    wwise = wwise_executable()
+    encoder = None if wwise else encoder_executable()
+    if not wwise and not encoder:
+        raise pack_io.ProjectError('Automatic R+ audio export needs a local Wwise install or '
+                                    'the optional R+ WEM encoder; build tools/rplus-wem-encoder, '
+                                    'install Wwise, or select existing WEM files')
     source = Path(source)
     if not source.is_file() or source.stat().st_size == 0:
         raise pack_io.ProjectError('R+ audio source is missing or empty')
-    direct_vorbis = _copyable_vorbis(source)
+    direct_vorbis = (not wwise) and _copyable_vorbis(source)
     with tempfile.TemporaryDirectory(prefix='oce-rplus-wem-') as directory:
         work = Path(directory)
         results = []
         for label, extra in (('full', []), ('preview', ['-t', '30'])) if preview else (('full', []),):
-            ogg, wem = work / (label + '.ogg'), work / (label + '.wem')
-            encoding = ['-c:a', 'copy'] if label == 'full' and direct_vorbis else [
-                '-ac', '2', '-ar', '48000', '-c:a', 'libvorbis', '-q:a', '6']
-            _run([ffmpeg, '-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-i', str(source),
-                  *extra, '-vn', *encoding,
-                  '-page_duration', '1', str(ogg)], label + ' Ogg encoding')
-            _run([encoder, str(ogg), str(wem)], label + ' WEM encoding')
-            data = wem.read_bytes()
+            if wwise:
+                wav = work / (label + '.wav')
+                _run([ffmpeg, '-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-i', str(source),
+                      *extra, '-vn', '-ac', '2', '-ar', '48000', str(wav)], label + ' WAV encoding')
+                data = _wwise_convert(wwise, wav, label)
+            else:
+                ogg, wem = work / (label + '.ogg'), work / (label + '.wem')
+                encoding = ['-c:a', 'copy'] if label == 'full' and direct_vorbis else [
+                    '-ac', '2', '-ar', '48000', '-c:a', 'libvorbis', '-q:a', '6']
+                _run([ffmpeg, '-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-i', str(source),
+                      *extra, '-vn', *encoding,
+                      '-page_duration', '1', str(ogg)], label + ' Ogg encoding')
+                _run([encoder, str(ogg), str(wem)], label + ' WEM encoding')
+                data = wem.read_bytes()
             if not data.startswith(b'RIFF') or data[8:16] != b'WAVEfmt ' or data[20:22] != b'\xff\xff':
                 raise pack_io.ProjectError(label + ' WEM encoding produced an invalid container')
             results.append(data)

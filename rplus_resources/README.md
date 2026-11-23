@@ -18,3 +18,21 @@ workspace's own `timing.py` module docstring and limitations). `rplus_local.py`
 uses only its `default_fraction_values` (the denominator=4 case), since OCE
 emits one ebeat per authored beat with no synthetic subdivision beats, and
 records every grid-snap adjustment in `grid-snap-audit.json`.
+
+# R+ WEM encoding - Wwise project templates
+
+`wwise-templates/wwise2023.zip` is a minimal pre-built Wwise authoring
+project (one `SFX` audio import slot) copied on 2026-11-23 from the
+MIT-licensed Rocksmith2014.NET/DLCBuilder project
+(github.com/iminashi/Rocksmith2014.NET, `src/Rocksmith2014.Audio/Wwise`); see
+`wwise-templates/LICENSE-rocksmith2014.net.txt` for the license text and
+attribution. `rplus_wem.py` extracts it to a temp directory, copies the
+source WAV into `Originals/SFX/Audio.wav`, and runs the local Wwise
+installation's `WwiseConsole.exe generate-soundbank` against it, then patches
+one header field in the resulting `.wem` (see `_wwise_fix_header` in
+`rplus_wem.py`) - the same approach DLCBuilder has used for years to produce
+valid RS2014/R+ audio. This path is preferred over OCE's bundled Rust WEM
+encoder (`tools/rplus-wem-encoder`), which has been confirmed (via
+`vgmstream`, including on a trivial synthetic test tone) to produce files
+that are not actually decodable by the real codec; it is used only as a
+fallback when no local Wwise install is detected.
