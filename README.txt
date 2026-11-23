@@ -160,7 +160,12 @@ Start authoring
   accepts Feedpak, editable JSON, arrangement/vocal XML, MIDI, MusicXML/MXL,
   Guitar Pro 3-8 and GPA sync song folders. Import limitations appear in Error Finder.
   File > Import arrangements adds selected tracks to the current song, with
-  optional beat alignment and time offset. The incoming source is retained.
+  optional beat alignment, destination measure shift and time offset. Align to
+  the current beat map to keep it unchanged; a signed measure shift moves the
+  whole imported chart for source files with extra or missing lead-in bars.
+  GPX piano LH/RH pairs import as one keys arrangement. The incoming source is
+  retained. Playback's Guide button plays the active chart in sync with backing
+  audio for timing and pitch comparison.
   Add guitar, bass, piano or drums using the arrangement controls. Fretted
   settings include every string count from 4 through 8 for guitar and bass
   authoring families, a separate instrument label, tuning, capo, role and

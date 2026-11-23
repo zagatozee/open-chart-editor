@@ -3076,11 +3076,18 @@ def _auto_select_gpx(tracks: list[dict]) -> tuple[list[int], dict[int, str]]:
         if any(kw in name_l for kw in SKIP_NAMES) and not t['string_pitches']:
             continue
 
+        # Track names/instrument programs identify keyboard parts more reliably
+        # than the register heuristic: a Piano LH staff often uses bass-range
+        # strings in GPX, but it is still a piano hand, not a bass arrangement.
+        is_keys = (not t['string_pitches'] and t['midi_program'] in KEYS_PROGS) \
+            or any(kw in name_l for kw in ('piano', 'keys', 'keyboard', 'organ'))
+        if is_keys:
+            selected.append((i, 'keys'))
+            continue
+
         is_bass = (t['string_pitches'] and max(t['string_pitches']) <= 48) \
             or t['midi_program'] in BASS_PROGS
         is_guitar = bool(t['string_pitches']) and not is_bass
-        is_keys = (not t['string_pitches'] and t['midi_program'] in KEYS_PROGS) \
-            or any(kw in name_l for kw in ('piano', 'keys', 'organ'))
 
         if is_bass:
             selected.append((i, 'bass'))
@@ -3094,8 +3101,6 @@ def _auto_select_gpx(tracks: list[dict]) -> tuple[list[int], dict[int, str]]:
                 selected.append((i, 'guitar_rhythm'))
             else:
                 selected.append((i, 'guitar'))
-        elif is_keys:
-            selected.append((i, 'keys'))
 
     if not selected:
         for i, t in enumerate(tracks):

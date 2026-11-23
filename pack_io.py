@@ -3668,10 +3668,22 @@ def _gp_worker(request):
             physical=list(reversed(pitches)) if len(pitches)>1 and pitches[0]>pitches[-1] else pitches
             if physical!=sorted(physical):raise ProjectError('Non-monotonic GPIF string tunings need manual mapping; the installed converter ranks open strings by pitch')
             source_pitches.append(physical)
+    piano_merge_map={}
+    if binary is None:
+        # GP6 stores piano grand staff as two independent Track elements. Give
+        # both hands to the converter in one call so its native GPX merge can
+        # produce one keys chart (and one LH/RH notation sidecar).
+        _,piano_merge_map=gp2rs_gpx._find_piano_pairs(list(range(len(tracks))),tracks,{})
+    paired_left=set(piano_merge_map.values())
     result=[];total=0
     for info in tracks:
         index=info['index'];program=info.get('instrument',-1)
-        kind='vocals' if info.get('is_vocal') else 'drums' if info.get('is_drums') else 'bass' if info.get('is_bass') else 'keys' if info.get('is_piano') or program>=40 or not info.get('strings') else 'guitar'
+        if index in paired_left:continue
+        kind='vocals' if info.get('is_vocal') else 'drums' if info.get('is_drums') else 'keys' if info.get('is_piano') or program>=40 or not info.get('strings') else 'bass' if info.get('is_bass') else 'guitar'
+        source_indices=[index]+([piano_merge_map[index]] if index in piano_merge_map else [])
+        if len(source_indices)>1:
+            info=dict(info,name='Piano',sourceTrackIndices=source_indices,
+                      sourceTrackNames=[tracks[i]['name'] for i in source_indices])
         if kind in ('guitar','bass') and not source_pitches[index]:
             # e.g. synth bass (GM program 38): bass by program, but no strings to fret.
             warnings.append(f'{str(info["name"])[:256]}: no string tuning in the source, so it was imported as a pitched (piano roll) part')
@@ -3690,7 +3702,8 @@ def _gp_worker(request):
             else:xml=gp2rs.convert_track(binary,index,arrangement_name=name,expand_repeats=True)
         else:
             directory=Path(request['output'])/f'track_{index}'
-            paths=gp2rs_gpx.convert_file(str(source),str(directory),track_indices=[index],arrangement_names={index:name},expand_repeats=True)
+            arrangement_names={source_index:('Keys' if len(source_indices)>1 else name) for source_index in source_indices}
+            paths=gp2rs_gpx.convert_file(str(source),str(directory),track_indices=source_indices,arrangement_names=arrangement_names,expand_repeats=True)
             if len(paths)!=1:raise ProjectError('Guitar Pro converter did not produce exactly one arrangement for selected track '+str(index))
             xml=Path(paths[0]).read_text(encoding='utf-8')
             for item in directory.iterdir():
@@ -4282,7 +4295,7 @@ def fill_song_details(project,details):
     return filled
 
 
-def merge_projects(target,incoming,arrangement_ids=None,align='time',offset=0,include_vocals=False,audio_map=None):
+def merge_projects(target,incoming,arrangement_ids=None,align='time',offset=0,include_vocals=False,audio_map=None,bar_offset=0):
     """Append authoring tracks while retaining the destination's global backing.
 
     Each import gets its own member namespace and a complete original project
@@ -4294,6 +4307,10 @@ def merge_projects(target,incoming,arrangement_ids=None,align='time',offset=0,in
         raise ProjectError('Merge alignment must be time, beats, score or audio')
     if not isinstance(offset,(int,float)) or isinstance(offset,bool) or not math.isfinite(offset) or offset<0:
         raise ProjectError('Merge offset must be finite nonnegative seconds')
+    if not isinstance(bar_offset,int) or isinstance(bar_offset,bool) or abs(bar_offset)>9999:
+        raise ProjectError('Merge bar offset must be an integer from -9999 to 9999')
+    if bar_offset and align!='beats':
+        raise ProjectError('A measure shift requires Align source beat positions to current beat map')
     selected=[a['id'] for a in incoming['arrangements']] if arrangement_ids is None else arrangement_ids
     if not isinstance(selected,list) or any(not isinstance(value,str) for value in selected) or len(set(selected))!=len(selected):
         raise ProjectError('Merge arrangement_ids must contain distinct source arrangement IDs')
@@ -4320,6 +4337,38 @@ def merge_projects(target,incoming,arrangement_ids=None,align='time',offset=0,in
         # tempo boundaries and puts notes off the existing destination beats.
         source_origin=interpolate(0,source_times,source_quarters)
         target_origin=interpolate(offset,target_times,target_quarters)
+        if bar_offset:
+            beats=target.get('beats',[])
+            starts=[];seen=set()
+            for index,beat in enumerate(beats):
+                measure=beat.get('measure')
+                if isinstance(measure,int) and not isinstance(measure,bool) and measure>=0 and measure not in seen:
+                    starts.append(index);seen.add(measure)
+            if not starts:
+                raise ProjectError('The destination beat map has no measure markers for a measure shift')
+            slot=max((n for n,index in enumerate(starts) if target_times[index]<=offset),default=0)
+            def measure_length(n):
+                index=starts[n]
+                if n+1<len(starts):return target_quarters[starts[n+1]]-target_quarters[index]
+                beat=beats[index]
+                signature=next((row for row in reversed(sorted(target.get('time_signatures',[]),key=lambda row:row['time'])) if row['time']<=beat['time']),None)
+                numerator=beat.get('numerator',signature['ts'][0] if signature else 4)
+                denominator=beat.get('denominator',signature['ts'][1] if signature else 4)
+                if not isinstance(numerator,int) or isinstance(numerator,bool) or numerator<1 or not isinstance(denominator,(int,float)) or isinstance(denominator,bool) or denominator<=0:
+                    raise ProjectError('Destination measure markers need a valid time signature')
+                return numerator*4/denominator
+            current_start=target_quarters[starts[slot]]
+            current_length=measure_length(slot)
+            if current_length<=0:raise ProjectError('Destination measure markers are not increasing')
+            progress=(target_origin-current_start)/current_length
+            destination=slot+bar_offset
+            if destination<0:
+                length=measure_length(0);start=target_quarters[starts[0]]+destination*length
+            elif destination>=len(starts):
+                length=measure_length(len(starts)-1);start=target_quarters[starts[-1]]+(destination-len(starts)+1)*length
+            else:
+                length=measure_length(destination);start=target_quarters[starts[destination]]
+            target_origin=start+progress*length
         def warp(time):
             quarter=interpolate(time,source_times,source_quarters)-source_origin+target_origin
             return round(interpolate(quarter,target_quarters,target_times),9)
@@ -4359,7 +4408,7 @@ def merge_projects(target,incoming,arrangement_ids=None,align='time',offset=0,in
         source_snapshot['_pack']['entries']={}
         source_snapshot['_assetReferences']=asset_references
     add_member(snapshot,_json(source_snapshot))
-    merged.setdefault('_imports',[]).append({'id':namespace,'snapshot':snapshot,'sourceManifest':copy.deepcopy(source_pack.get('manifest',{})),'alignment':align,'offset':offset})
+    merged.setdefault('_imports',[]).append({'id':namespace,'snapshot':snapshot,'sourceManifest':copy.deepcopy(source_pack.get('manifest',{})),'alignment':align,'offset':offset,'barOffset':bar_offset})
     warnings=[]
     def note_time(note):
         original=note.get('time',0);sustain=note.get('sustain',0)
@@ -4440,6 +4489,8 @@ def merge_projects(target,incoming,arrangement_ids=None,align='time',offset=0,in
         warnings.append('Incoming song metadata, backing audio, timeline and global sidecars remain in the namespaced source snapshot; destination globals are unchanged')
     if align=='beats' or offset:
         warnings.append('Alignment updates editable chart timing and understood notation timestamps; opaque source-only timing stays unchanged in the retained snapshot')
+    if bar_offset:
+        warnings.append(f'Imported chart shifted {abs(bar_offset)} measure(s) {"later" if bar_offset>0 else "earlier"} on the destination beat map; the destination beat map was retained')
     if any(n.get('time',0)+n.get('sustain',0)>target.get('duration',0) for a in merged['arrangements'] if a['id'] in new_ids for n in a.get('notes',[])):
         warnings.append('Imported notes extend beyond the destination duration; destination backing duration was retained')
     _midi_call(_midi_programs.merge,merged,incoming,dict(zip(selected,new_ids)),asset_references,warp,_midi_stream)

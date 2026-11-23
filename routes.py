@@ -620,7 +620,7 @@ def setup(app, context=None):
     @app.post(PREFIX+'/merge')
     async def merge(payload: dict):
         try:
-            return await asyncio.to_thread(pack_io.merge_projects,payload.get('target'),payload.get('incoming'),payload.get('arrangement_ids'),payload.get('align','time'),payload.get('offset',0),payload.get('include_vocals') is True,payload.get('audio_map'))
+            return await asyncio.to_thread(pack_io.merge_projects,payload.get('target'),payload.get('incoming'),payload.get('arrangement_ids'),payload.get('align','time'),payload.get('offset',0),payload.get('include_vocals') is True,payload.get('audio_map'),payload.get('bar_offset',0))
         except (pack_io.ProjectError,ValueError,TypeError,KeyError) as exc:
             raise HTTPException(400,str(exc)) from exc
 
