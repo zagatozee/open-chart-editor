@@ -1,4 +1,5 @@
-"""Local Vorbis WEM encoding for R+ loose-folder export, via a local Wwise install."""
+"""Local Vorbis WEM encoding for R+ loose-folder export, via a local Wwise
+install, falling back to the bundled wav2wem encoder when none is found."""
 
 from __future__ import annotations
 
@@ -106,6 +107,35 @@ def _wwise_convert(cli_path, source_wav, label):
         return generated.read_bytes()
 
 
+def wav2wem_executable():
+    """Path to the bundled wav2wem.exe, if present on this platform. Preferred
+    fallback when no local Wwise install is found: unlike the earlier bundled
+    Rust encoder (removed, confirmed to never produce decodable output), this
+    one is live-verified (vgmstream: correct duration and a real, non-silent
+    signal) and needs nothing else installed. It is GPLv2 (it embeds a GPLv2
+    oggenc2.exe) - see tools/wav2wem-encoder/README.md for the bundling
+    rationale (invoked as a subprocess, never linked, so this does not make
+    OCE itself GPL) and the vendored source/license it carries with it.
+    Windows-only: its embedded encoder is a Windows build."""
+    if os.name != 'nt':
+        return None
+    configured = os.environ.get('OCE_RPLUS_WAV2WEM')
+    local = Path(__file__).with_name('tools') / 'wav2wem-encoder' / 'bin' / 'wav2wem.exe'
+    for candidate in (configured, shutil.which('wav2wem'), str(local)):
+        if candidate and Path(candidate).is_file():
+            return str(candidate)
+    return None
+
+
+def _wav2wem_convert(exe_path, source_wav, label):
+    with tempfile.TemporaryDirectory(prefix='oce-rplus-wav2wem-') as directory:
+        wem = Path(directory) / 'out.wem'
+        _run([exe_path, str(source_wav), '-o', str(wem), '-q', '6'], label + ' wav2wem conversion')
+        if not wem.is_file():
+            raise pack_io.ProjectError(label + ' wav2wem conversion produced no WEM output')
+        return wem.read_bytes()
+
+
 def _run(command, label):
     try:
         result = subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True,
@@ -125,9 +155,11 @@ def encode_pair(source, *, preview=True):
     if not ffmpeg:
         raise pack_io.ProjectError('Automatic R+ audio export needs FFmpeg; select existing WEM files instead')
     wwise = wwise_executable()
-    if not wwise:
+    wav2wem = None if wwise else wav2wem_executable()
+    if not wwise and not wav2wem:
         raise pack_io.ProjectError('Automatic R+ audio export needs a local Wwise install '
-                                    '(set OCE_RPLUS_WWISE_ROOT if it is not auto-detected), '
+                                    '(set OCE_RPLUS_WWISE_ROOT if it is not auto-detected) '
+                                    'or the bundled wav2wem encoder (Windows only), '
                                     'or select existing WEM files instead')
     source = Path(source)
     if not source.is_file() or source.stat().st_size == 0:
@@ -139,7 +171,7 @@ def encode_pair(source, *, preview=True):
             wav = work / (label + '.wav')
             _run([ffmpeg, '-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-i', str(source),
                   *extra, '-vn', '-ac', '2', '-ar', '48000', str(wav)], label + ' WAV encoding')
-            data = _wwise_convert(wwise, wav, label)
+            data = _wwise_convert(wwise, wav, label) if wwise else _wav2wem_convert(wav2wem, wav, label)
             if not data.startswith(b'RIFF') or data[8:16] != b'WAVEfmt ' or data[20:22] != b'\xff\xff':
                 raise pack_io.ProjectError(label + ' WEM encoding produced an invalid container')
             results.append(data)
