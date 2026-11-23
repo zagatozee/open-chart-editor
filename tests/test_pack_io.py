@@ -866,17 +866,16 @@ class PackIOTests(unittest.TestCase):
         root=ET.fromstring(p.save_xml(song))
         self.assertEqual(float(root.findtext('averageTempo')),120)
         self.assertEqual([float(b.get('time')) for b in root.findall('./ebeats/ebeat')],[i/4 for i in range(7)])
-        # Every real RS2014/R+ chart carries this attribute (4 = an authored beat, no
-        # finer snap-grid subdivision between it and the next); OCE previously omitted
-        # it from every ebeat entirely.
-        self.assertTrue(all(b.get('denominator')=='4' for b in root.findall('./ebeats/ebeat')))
-        # Confirmed against a real converted chart: newGroup is always "1" for
-        # OCE's non-subdivided beats, bpm is the instantaneous tempo implied by
-        # the gap to the next beat, and mainTempoLock appears only on the first.
+        # Confirmed against a real 326-beat reference chart: denominator and newGroup
+        # never appear on any ebeat at all; bpm is the instantaneous tempo implied by
+        # the gap to the next beat; mainTempoLock appears only on the first beat; and
+        # tempoLock marks only a beat whose bpm differs from the previous beat's.
         ebeats=root.findall('./ebeats/ebeat')
-        self.assertTrue(all(b.get('newGroup')=='1' for b in ebeats))
+        self.assertTrue(all(b.get('denominator') is None for b in ebeats))
+        self.assertTrue(all(b.get('newGroup') is None for b in ebeats))
         self.assertEqual(ebeats[0].get('mainTempoLock'),'1')
         self.assertTrue(all(b.get('mainTempoLock') is None for b in ebeats[1:]))
+        self.assertTrue(all(b.get('tempoLock') is None for b in ebeats))
         self.assertAlmostEqual(float(ebeats[0].get('bpm')),240.0)
         loaded=p.load_xml(ET.tostring(root))
         self.assertEqual(loaded['time_signatures'],song['time_signatures'])

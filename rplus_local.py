@@ -33,9 +33,9 @@ _SORT_RE = re.compile(r'[^a-z0-9]')
 # Rocksmith+'s native timing validator (reverse-engineered offline, see
 # rplus_resources/README.md) snaps note/chord onsets and sustain endpoints to one
 # of these fractional positions between consecutive beats; anything more than
-# _GRID_EPSILON off the nearest one is a "modeled mismatch". OCE writes
-# denominator="4" on every ebeat (no synthetic subdivision beats), so only the
-# denominator=4 fraction table applies to OCE's own output.
+# _GRID_EPSILON off the nearest one is a "modeled mismatch". OCE never emits
+# synthetic subdivision beats, so only the denominator=4 fraction table applies
+# to OCE's own output.
 _BEAT_FRACTIONS = json.loads((RESOURCES / 'native-beat-fractions.json').read_text(encoding='utf-8'))['default_fraction_values']
 _GRID_EPSILON = 0.002
 # Exact top-level element order from the official converter's own R+ chart
@@ -364,7 +364,10 @@ def _chart(project, arr, song_id, arrangement_id, rows, role):
         levels[0].insert(chords_index + 1, ET.Element('fretHandMutes', count='0'))
     templates = root.findall('./chordTemplates/chordTemplate')
     for template in templates:
-        reference = (template.get('chordName', '') + '_' +
+        # .strip(): a whitespace-only chordName (OCE's placeholder for "no name")
+        # must not leak a leading space into refId - confirmed against a real
+        # converted chart that no refId ever starts with whitespace.
+        reference = (template.get('chordName', '').strip() + '_' +
                      ''.join('X' if template.get('fret' + str(string)) == '-1'
                              else template.get('fret' + str(string), '') for string in range(6)) + '_' +
                      ''.join('X' if template.get('finger' + str(string)) == '-1'
@@ -378,10 +381,27 @@ def _chart(project, arr, song_id, arrangement_id, rows, role):
         chord.set('refId', template.get('refId'))
         # Confirmed against a real converted chart's full attribute union (372
         # chords, every one): displayName is a chordTemplate-only field. No
-        # genuine R+ chord instance ever carries it.
-        chord.attrib.pop('displayName', None)
+        # genuine R+ chord instance ever carries it. highDensity/ignore/palmMute
+        # are likewise never present on a genuine R+ <chord> at all (RS2014-only
+        # fields on this element; the real schema only supports accent,
+        # fretHandMute and linkNext here, with note-level mute flags living on
+        # the chord's own <chordNote> children instead).
+        for attribute in ('displayName', 'highDensity', 'ignore', 'palmMute'):
+            chord.attrib.pop(attribute, None)
+        # accent/fretHandMute/linkNext are real chord attributes, but a real
+        # chart never writes them with an explicit false value - confirmed
+        # against the reference chart above (every occurrence of each is "1";
+        # false is always omitted, never "0") - so drop them here too rather
+        # than risk the strict native parser treating bare presence as true.
+        for attribute in ('accent', 'fretHandMute', 'linkNext'):
+            if chord.get(attribute) == '0':
+                chord.attrib.pop(attribute, None)
         for child in chord.findall('chordNote'):
             child.set('time', chord.get('time'))
+            # hammerOn is a note-only technique in the real schema (confirmed
+            # absent across all 124 chordNotes in a real converted chart);
+            # chord-internal hammer-ons are not representable there at all.
+            child.attrib.pop('hammerOn', None)
             string = int(child.get('string', '-1'))
             if 0 <= string < 6 and int(child.get('fret', '-1')) > 0:
                 finger = int(template.get('finger' + str(string), '-1'))

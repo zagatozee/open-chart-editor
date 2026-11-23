@@ -2519,22 +2519,28 @@ def save_xml(project, arrangement_id=None, *, rs7x=False, rplus_native=False):
         el = ET.SubElement(parent,tag,count=str(len(items)))
         el.extend(items)
         return el
-    # RS2014's schema carries a per-beat `denominator` (4 = an authored beat, 8 = a
-    # finer snap-grid subdivision some native validators interpolate between beats),
-    # `bpm` (the instantaneous tempo implied by the gap to the next beat), `newGroup`
-    # (always "1" here - OCE never inserts the synthetic subdivision beats that would
-    # ever need "0"), and `mainTempoLock` (confirmed present only on the very first
-    # ebeat in a real chart). All four were previously omitted entirely.
+    # A real chart's ebeat carries `bpm` (the instantaneous tempo implied by the gap
+    # to the next beat), `mainTempoLock` (confirmed present only on the very first
+    # ebeat), and `tempoLock` (confirmed present only on a beat whose bpm differs
+    # from the previous beat's - a tempo-change marker, omitted on every steady beat
+    # in between). `denominator` and `newGroup` do not exist on any ebeat in a real
+    # chart at all (confirmed against a full 326-beat reference chart's attribute
+    # union) - an earlier fix mistakenly invented them from the offline converter
+    # workspace's own diagnostic dialect rather than the native schema.
     def _ebeat(index,b):
         time=float(b.get('time',0))
         if index+1<len(beats):interval=float(beats[index+1].get('time',0))-time
         elif index>0:interval=time-float(beats[index-1].get('time',0))
         else:interval=0
         bpm=60/interval if interval>1e-9 else 120.0
-        attrs={**{k:_attr(v) for k,v in b.items() if k in ('time','measure')},
-               'denominator':'4','newGroup':'1','bpm':f'{bpm:.6f}'}
-        if index==0:attrs['mainTempoLock']='1'
+        attrs={**{k:_attr(v) for k,v in b.items() if k in ('time','measure')},'bpm':f'{bpm:.6f}'}
+        if index==0:
+            attrs['mainTempoLock']='1'
+        elif abs(bpm-_ebeat.previous_bpm)>1e-3:
+            attrs['tempoLock']='1'
+        _ebeat.previous_bpm=bpm
         return ET.Element('ebeat',attrs)
+    _ebeat.previous_bpm=None
     container(root,'ebeats',[_ebeat(i,b) for i,b in enumerate(beats)])
     container(root,'sections',[ET.Element('section',name=str(s.get('name','verse')),number=str(s.get('number',1)),startTime=str(s.get('start_time',s.get('time',0)))) for s in project.get('sections',[])])
     templates = []
