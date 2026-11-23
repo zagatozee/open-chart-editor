@@ -1,8 +1,0 @@
-[package]
-name = "oce-rplus-wem-encoder"
-version = "0.1.0"
-edition = "2024"
-license = "AGPL-3.0-only"
-
-[dependencies]
-wem-audio = { git = "https://github.com/LambdaEd1th/wem-audio", rev = "baedecaeb3d19d7ae58e584fbc40ddf626996f8e" }

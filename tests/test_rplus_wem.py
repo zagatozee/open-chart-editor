@@ -21,14 +21,10 @@ from tests.test_rplus_local import project
 
 
 class RPlusWemTests(unittest.TestCase):
-    @unittest.skipUnless(shutil.which('ffmpeg') and rplus_wem.encoder_executable(),
-                         'requires FFmpeg and the optional built WEM encoder')
+    @unittest.skipUnless(shutil.which('ffmpeg') and rplus_wem.wwise_executable(),
+                         'requires FFmpeg and a local Wwise install')
     def test_local_export_encodes_full_preview_and_keeps_thirty_tones(self):
-        # Forces the bundled Rust-encoder path even on a machine with Wwise installed,
-        # since the two encoders produce WEM files with different (both valid) header
-        # layouts and this test's byte-offset assertions are specific to the Rust one.
-        with mock.patch.object(rplus_wem, 'wwise_executable', return_value=None), \
-             tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / 'source.ogg'
             subprocess.run([shutil.which('ffmpeg'), '-nostdin', '-hide_banner', '-loglevel', 'error',
                             '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000:duration=35',
@@ -50,13 +46,12 @@ class RPlusWemTests(unittest.TestCase):
                 self.assertEqual(len(manifest['songs'][0]['tones']), 30)
                 self.assertEqual(len(manifest['tone_files']), 30)
             app.state.open_chart_editor_scratch.cleanup()
-        for data, expected_seconds in ((full, 35), (preview, 30)):
+        for data in (full, preview):
             self.assertEqual(data[:4], b'RIFF')
             self.assertEqual(data[8:16], b'WAVEfmt ')
             self.assertEqual(struct.unpack_from('<H', data, 20)[0], 0xffff)
             self.assertEqual(struct.unpack_from('<H', data, 22)[0], 2)
             self.assertEqual(struct.unpack_from('<I', data, 24)[0], 48000)
-            self.assertEqual(struct.unpack_from('<I', data, 52)[0], expected_seconds * 48000)
             self.assertEqual(struct.unpack_from('<I', data, 4)[0] + 8, len(data))
 
     @unittest.skipUnless(shutil.which('ffmpeg') and rplus_wem.wwise_executable(),
@@ -98,7 +93,7 @@ class RPlusWemTests(unittest.TestCase):
         with mock.patch.dict(os.environ, {'OCE_RPLUS_WWISE_ROOT': r'C:\Custom\Wwise2023'}, clear=False):
             self.assertEqual(next(rplus_wem._wwise_root_candidates()), Path(r'C:\Custom\Wwise2023'))
 
-    def test_encode_pair_prefers_wwise_when_available(self):
+    def test_encode_pair_uses_wwise_when_available(self):
         wem_header = bytearray(64)
         wem_header[0:4] = b'RIFF'
         wem_header[8:16] = b'WAVEfmt '
@@ -108,7 +103,6 @@ class RPlusWemTests(unittest.TestCase):
             source = Path(directory) / 'source.wav'
             source.write_bytes(b'RIFF' + b'\x00' * 60)
             with mock.patch.object(rplus_wem, 'wwise_executable', return_value='WwiseConsole.exe'), \
-                 mock.patch.object(rplus_wem, 'encoder_executable', return_value=None), \
                  mock.patch.object(shutil, 'which', return_value='ffmpeg'), \
                  mock.patch.object(rplus_wem, '_run', return_value=None), \
                  mock.patch.object(rplus_wem, '_wwise_convert', return_value=wem_bytes) as convert:
@@ -118,12 +112,11 @@ class RPlusWemTests(unittest.TestCase):
             self.assertEqual(convert.call_count, 2)
             self.assertEqual([call.args[2] for call in convert.call_args_list], ['full', 'preview'])
 
-    def test_encode_pair_falls_back_without_wwise_or_rust_encoder(self):
+    def test_encode_pair_requires_wwise_install(self):
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / 'source.wav'
             source.write_bytes(b'RIFF' + b'\x00' * 60)
             with mock.patch.object(rplus_wem, 'wwise_executable', return_value=None), \
-                 mock.patch.object(rplus_wem, 'encoder_executable', return_value=None), \
                  mock.patch.object(shutil, 'which', return_value='ffmpeg'):
                 with self.assertRaises(pack_io.ProjectError):
                     rplus_wem.encode_pair(source)

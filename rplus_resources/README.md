@@ -31,8 +31,8 @@ source WAV into `Originals/SFX/Audio.wav`, and runs the local Wwise
 installation's `WwiseConsole.exe generate-soundbank` against it, then patches
 one header field in the resulting `.wem` (see `_wwise_fix_header` in
 `rplus_wem.py`) - the same approach DLCBuilder has used for years to produce
-valid RS2014/R+ audio. This path is preferred over OCE's bundled Rust WEM
-encoder (`tools/rplus-wem-encoder`), which has been confirmed (via
-`vgmstream`, including on a trivial synthetic test tone) to produce files
-that are not actually decodable by the real codec; it is used only as a
-fallback when no local Wwise install is detected.
+valid RS2014/R+ audio. A local Wwise install is required for automatic R+
+audio export: an earlier bundled Rust WEM encoder was removed after being
+confirmed (via `vgmstream`, including on a trivial synthetic test tone) to
+produce files that are never actually decodable by the real codec - a
+universal bug, not something worth keeping as a fallback.
