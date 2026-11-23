@@ -317,6 +317,11 @@ _DECIMAL_RE = re.compile(r'^-?\d+\.\d+$')
 # are always formatted to three decimals in a real chart, even when zero
 # (confirmed: startBeat/averageTempo/offset are "0.000", never bare "0").
 _DECIMAL_TEXT_TAGS = ('songLength', 'averageTempo', 'offset', 'startBeat')
+# bendValue's own attributes are always float-formatted in a real chart too,
+# even for a whole-number step (confirmed: "0.000"/"2.500", never bare "0");
+# pack_io writes step as a plain str(int-or-float), so it needs forcing here
+# same as the text tags above rather than the generic already-has-a-dot sweep.
+_DECIMAL_FORCE_ATTRS = {'bendValue': ('time', 'step')}
 
 
 def _normalize_decimals(root):
@@ -328,6 +333,9 @@ def _normalize_decimals(root):
         for key, value in element.attrib.items():
             if _DECIMAL_RE.match(value):
                 element.set(key, f'{float(value):.3f}')
+        for key in _DECIMAL_FORCE_ATTRS.get(element.tag, ()):
+            if element.get(key) is not None:
+                element.set(key, f'{float(element.get(key)):.3f}')
     for tag in _DECIMAL_TEXT_TAGS:
         element = root.find(tag)
         if element is not None and element.text is not None:

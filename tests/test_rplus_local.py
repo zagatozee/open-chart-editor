@@ -194,6 +194,24 @@ class RPlusLocalTests(unittest.TestCase):
         level = root.find('.//level')
         self.assertEqual(level.findall('fretHandMutes'), [])
 
+    def test_bend_value_step_is_float_formatted_even_for_whole_numbers(self):
+        # Confirmed against a real converted chart: bendValue's step/time are
+        # always "X.XXX", even for a whole-number step like "0" or "2" - the
+        # generic decimal-only-if-already-has-a-dot sweep misses these because
+        # pack_io writes a bare str(int-or-float) here.
+        source = project()
+        source['arrangements'][0]['notes'] = [{'id': 'n', 'time': 1, 'string': 0, 'fret': 3, 'sustain': .2,
+            'techniques': {'bend_values': [{'t': 0, 'v': 0}, {'t': .1, 'v': 1}]}}]
+        tree, _ = export_targets.rplus_local_folder(source, full_wem=WEM, preview_wem=WEM)
+        manifest = json.loads(tree.entries['manifest.json'])
+        chart_path = manifest['songs'][0]['arrangements'][0]['chart']
+        root = ET.fromstring(tree.entries[chart_path])
+        values = root.findall('.//bendValue')
+        self.assertTrue(values)
+        for value in values:
+            self.assertRegex(value.get('step'), r'^-?\d+\.\d{3}$')
+            self.assertRegex(value.get('time'), r'^-?\d+\.\d{3}$')
+
     def test_phrases_have_no_rs2014_only_attributes_and_carry_a_cosmetic_color(self):
         # Confirmed against a real converted chart's full attribute union across
         # all 28 phrases: disparity/ignore/solo never appear; color does.
