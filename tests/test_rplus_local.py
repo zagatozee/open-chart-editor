@@ -162,6 +162,29 @@ class RPlusLocalTests(unittest.TestCase):
         # snap shifts both the note and its bendValues together.
         self.assertGreaterEqual(float(points[0].get('time')), float(note.get('time')) - 1e-9)
 
+    def test_snap_chart_to_grid_clamps_bend_values_into_the_resnapped_sustain_window(self):
+        # The note's own sustain can independently shrink when its end also
+        # gets snapped, which can leave a shifted bendValue past the new,
+        # shorter sustain window - confirmed live as still rejected, so clamp
+        # into [onset, onset+sustain] rather than only shifting by delta.
+        chart = ET.fromstring('''<song>
+            <ebeats count="2"><ebeat time="0" denominator="4" /><ebeat time="0.5" denominator="4" /></ebeats>
+            <levels count="1"><level difficulty="0">
+                <notes count="1"><note time="0.126" sustain="0.300">
+                    <bendValues count="1">
+                        <bendValue time="0.420" step="2.000" />
+                    </bendValues>
+                </note></notes>
+                <chords count="0"></chords>
+            </level></levels>
+            <toneIterations count="0"></toneIterations>
+        </song>''')
+        rplus_local._snap_chart_to_grid(chart)
+        note = chart.find('.//note')
+        window_end = float(note.get('time')) + float(note.get('sustain'))
+        point = chart.find('.//bendValue')
+        self.assertLessEqual(float(point.get('time')), window_end + 1e-9)
+
     def test_chart_has_no_rs2014_only_elements_and_matches_the_canonical_r_plus_element_order(self):
         # Confirmed against the official converter's own resources/schema.xml and
         # a real converted chart for the same song: a genuine R+ chart never has

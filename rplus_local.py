@@ -103,11 +103,15 @@ def _snap_chart_to_grid(root):
         # authoring time; shifting the note without shifting these along with
         # it leaves them misaligned against the snapped onset/sustain window
         # (observed live: this alone caused native admission to reject the
-        # arrangement), so carry them by the same delta.
+        # arrangement), so carry them by the same delta and then clamp into
+        # the note's own (possibly independently-resized) new sustain window,
+        # since a real chart never has one outside [onset, onset+sustain].
         delta = new_time - time
-        if abs(delta) > 1e-9:
+        window_end = new_time + (new_sustain if sustain > 0 else 0)
+        if abs(delta) > 1e-9 or new_sustain != sustain:
             for point in note.findall('./bendValues/bendValue'):
-                point.set('time', f'{float(point.get("time", 0)) + delta:.6f}')
+                shifted = min(max(float(point.get('time', 0)) + delta, new_time), window_end)
+                point.set('time', f'{shifted:.6f}')
         note.set('time', f'{new_time:.6f}')
         if sustain > 0:
             note.set('sustain', f'{new_sustain:.6f}')
