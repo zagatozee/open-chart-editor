@@ -163,6 +163,24 @@ class RPlusLocalTests(unittest.TestCase):
         self.assertNotIn('displayName', chord.attrib)
         self.assertIn('displayName', root.find('.//chordTemplate').attrib)
 
+    def test_hand_shapes_carry_the_same_refid_as_their_chord_template(self):
+        # Confirmed against a real converted chart's full attribute union:
+        # every handShape carries a refId matching its chordId's template -
+        # OCE never emitted this attribute on handShape at all.
+        source = project()
+        source['arrangements'][0]['chord_templates'] = [{'name': 'Open', 'frets': [0, 0, 0, -1, -1, -1], 'fingers': [-1] * 6}]
+        source['arrangements'][0]['chords'] = [{'time': 0, 'chord_id': 0,
+                                                 'notes': [{'string': s, 'fret': 0, 'sustain': 0, 'techniques': {}} for s in (0, 1, 2)]}]
+        source['arrangements'][0]['handshapes'] = [{'chord_id': 0, 'start_time': 0, 'end_time': 1}]
+        tree, _ = export_targets.rplus_local_folder(source, full_wem=WEM, preview_wem=WEM)
+        manifest = json.loads(tree.entries['manifest.json'])
+        chart_path = manifest['songs'][0]['arrangements'][0]['chart']
+        root = ET.fromstring(tree.entries[chart_path])
+        shape = root.find('.//handShape')
+        template = root.find('.//chordTemplate')
+        self.assertEqual(shape.get('refId'), template.get('refId'))
+        self.assertTrue(shape.get('refId'))
+
     def test_level_never_carries_a_frethandmutes_container(self):
         # An offline converter template once suggested this was required, but a
         # real, live-confirmed-loading chart (cdlc-poc/alestorm/reference-chart-

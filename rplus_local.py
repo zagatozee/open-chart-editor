@@ -428,6 +428,12 @@ def _chart(project, arr, song_id, arrangement_id, rows, role):
                 finger = int(template.get('finger' + str(string), '-1'))
                 if finger >= 0:
                     child.set('leftHand', str(finger))
+    for shape in root.findall('./levels/level/handShapes/handShape'):
+        # Confirmed against a real converted chart: every handShape carries the
+        # same refId as its chordId's template - OCE never emitted this at all.
+        index = int(shape.get('chordId', '-1'))
+        if 0 <= index < len(templates):
+            shape.set('refId', templates[index].get('refId'))
     for index, phrase in enumerate(root.findall('./phrases/phrase')):
         phrase.set('maxDifficulty', '0')
         # disparity/ignore/solo are RS2014-only (confirmed absent across all 28
