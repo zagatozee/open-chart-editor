@@ -333,6 +333,23 @@ def _admission(root):
 _normalize_decimals = pack_io._normalize_decimals
 
 
+def _reclamp_bend_values(root):
+    """_normalize_decimals rounds each attribute independently to three
+    decimals; a note's time+sustain and its own bendValues' times, equal (or
+    already clamped equal) before rounding, can land on opposite sides of a
+    rounding boundary and end up 1ms apart - observed live on a real
+    full-album export. Re-clamp against the now-final rounded window."""
+    for note in root.findall('./levels/level/notes/note'):
+        bend_values = note.findall('./bendValues/bendValue')
+        if not bend_values:
+            continue
+        onset = float(note.get('time', 0))
+        window_end = onset + float(note.get('sustain', 0) or 0)
+        for point in bend_values:
+            clamped = min(max(float(point.get('time', 0)), onset), window_end)
+            point.set('time', f'{clamped:.3f}')
+
+
 def _chart(project, arr, song_id, arrangement_id, rows, role):
     root = ET.fromstring(pack_io.save_xml(copy.deepcopy(project), arr['id'], rplus_native=True))
     root.set('version', '19')
@@ -453,6 +470,7 @@ def _chart(project, arr, song_id, arrangement_id, rows, role):
     if issues:
         raise pack_io.ProjectError('R+ chart admission review: ' + '; '.join(issues))
     _normalize_decimals(root)
+    _reclamp_bend_values(root)
     root[:] = sorted(root, key=lambda element: _CANONICAL_ELEMENT_ORDER.index(element.tag)
                       if element.tag in _CANONICAL_ELEMENT_ORDER else len(_CANONICAL_ELEMENT_ORDER))
     ET.indent(root, space='    ')

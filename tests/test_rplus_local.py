@@ -185,6 +185,28 @@ class RPlusLocalTests(unittest.TestCase):
         point = chart.find('.//bendValue')
         self.assertLessEqual(float(point.get('time')), window_end + 1e-9)
 
+    def test_reclamp_bend_values_fixes_a_rounding_boundary_overshoot(self):
+        # Found on a real full-album export: a note's time+sustain and its own
+        # bendValue time, equal before rounding, each round to three decimals
+        # independently and can land 1ms apart - here the note's end rounds
+        # down to .187 while the bendValue (already at the same instant)
+        # rounds up to .188. Must be clamped back to the note's own window.
+        chart = ET.fromstring('''<song>
+            <levels count="1"><level difficulty="0">
+                <notes count="1"><note time="489.906" sustain="0.281">
+                    <bendValues count="1">
+                        <bendValue time="490.188" step="2.000" />
+                    </bendValues>
+                </note></notes>
+            </level></levels>
+        </song>''')
+        rplus_local._reclamp_bend_values(chart)
+        note = chart.find('.//note')
+        window_end = float(note.get('time')) + float(note.get('sustain'))
+        point = chart.find('.//bendValue')
+        self.assertLessEqual(float(point.get('time')), window_end + 1e-9)
+        self.assertAlmostEqual(float(point.get('time')), window_end)
+
     def test_chart_has_no_rs2014_only_elements_and_matches_the_canonical_r_plus_element_order(self):
         # Confirmed against the official converter's own resources/schema.xml and
         # a real converted chart for the same song: a genuine R+ chart never has
