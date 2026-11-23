@@ -355,13 +355,12 @@ def _chart(project, arr, song_id, arrangement_id, rows, role):
     if levels is None or len(levels) != 1:
         raise pack_io.ProjectError('R+ local chart needs one full-performance level; flatten authored difficulty levels first')
     levels[0].set('difficulty', '0')
-    # fretHandMutes is a required level-level container in every genuine R+ chart
-    # sampled (confirmed present, empty, on a song with none authored) alongside
-    # notes/chords/anchors/handShapes; OCE's data model has no authoring concept
-    # for it yet, so it was never emitted at all until now.
-    if levels[0].find('fretHandMutes') is None:
-        chords_index = list(levels[0]).index(levels[0].find('chords'))
-        levels[0].insert(chords_index + 1, ET.Element('fretHandMutes', count='0'))
+    # fretHandMutes was previously force-inserted here based on the offline
+    # converter's own output template, but a real, live-confirmed-loading chart
+    # (cdlc-poc/alestorm/reference-chart-control/lead.xml) has no fretHandMutes
+    # element at all; prefer that stronger evidence and never add it.
+    for element in levels[0].findall('fretHandMutes'):
+        levels[0].remove(element)
     templates = root.findall('./chordTemplates/chordTemplate')
     for template in templates:
         # .strip(): a whitespace-only chordName (OCE's placeholder for "no name")

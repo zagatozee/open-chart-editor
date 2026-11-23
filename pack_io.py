@@ -2589,11 +2589,7 @@ def save_xml(project, arrangement_id=None, *, rs7x=False, rplus_native=False):
     for tag,key,rowtag,mapping in [('anchors','anchors','anchor',{}),('handShapes','handshapes','handShape',{'chord_id':'chordId','start_time':'startTime','end_time':'endTime'})]:
         container(level,tag,[ET.Element(rowtag,{mapping.get(k,k):_attr(v) for k,v in row.items() if not k.startswith('_') and k not in ('kind','hideName','arp')}) for row in arr.get(key,[])])
     def _phrase_iteration(**attrs):
-        el = ET.Element('phraseIteration',**attrs)
-        hero_levels = ET.SubElement(el,'heroLevels')
-        for hero in ('1','2','3'):
-            ET.SubElement(hero_levels,'heroLevel',difficulty=str(difficulty),hero=hero)
-        return el
+        return ET.Element('phraseIteration',**attrs)
     # A new static difficulty chart has a complete phrase spanning the song.
     if root.find('phrases') is None:
         container(root,'phrases',[ET.Element('phrase',name='main',maxDifficulty=str(difficulty),solo='0',disparity='0',ignore='0')])

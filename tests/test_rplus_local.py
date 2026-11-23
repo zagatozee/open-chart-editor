@@ -91,22 +91,18 @@ class RPlusLocalTests(unittest.TestCase):
             self.assertIsNotNone(element, f'{tag} missing from R+ chart envelope')
         self.assertEqual(chart.findtext('songNameSort'), chart.findtext('title', '').lower())
 
-    def test_phrase_iterations_carry_hero_levels_for_native_ad_serialization(self):
-        # Reverse-engineered: Rocksmith+'s native Adaptive Difficulty serializer
-        # (FUN_011fbdc0/FUN_011f6df0) excludes, then silently fails admission on,
-        # any phraseIteration lacking a 3-entry heroLevels block (hero 1/2/3) -
-        # a requirement neither classic RS2014 nor FeedBack's gp2rs.py ever had
-        # to satisfy, since it's unique to R+'s AD engine.
+    def test_phrase_iterations_never_carry_hero_levels(self):
+        # A live memory capture of the native AD serializer once suggested this
+        # was required, but a real, live-confirmed-loading chart (cdlc-poc/
+        # alestorm/reference-chart-control/lead.xml) has no heroLevels anywhere
+        # at all; that stronger evidence wins, so OCE must never emit it.
         source = project()
         tree, _ = export_targets.rplus_local_folder(source, full_wem=WEM, preview_wem=WEM)
         manifest = json.loads(tree.entries['manifest.json'])
         chart_path = manifest['songs'][0]['arrangements'][0]['chart']
         chart = ET.fromstring(tree.entries[chart_path])
         for iteration in chart.findall('./phraseIterations/phraseIteration'):
-            hero_levels = iteration.findall('./heroLevels/heroLevel')
-            self.assertEqual(sorted(h.get('hero') for h in hero_levels), ['1', '2', '3'])
-            for hero_level in hero_levels:
-                self.assertEqual(hero_level.get('difficulty'), chart.find('./levels/level').get('difficulty'))
+            self.assertEqual(iteration.findall('./heroLevels'), [])
 
     def test_nearest_grid_time_snaps_within_the_beat_interval(self):
         # Reverse-engineered: Rocksmith+'s native timing validator (see
@@ -167,20 +163,18 @@ class RPlusLocalTests(unittest.TestCase):
         self.assertNotIn('displayName', chord.attrib)
         self.assertIn('displayName', root.find('.//chordTemplate').attrib)
 
-    def test_level_carries_an_empty_frethandmutes_container_right_after_chords(self):
-        # Confirmed present (empty, count=0) in a real converted chart alongside
-        # notes/chords/anchors/handShapes, at this exact position; OCE's data
-        # model has no authoring concept for it, so it was never emitted at all.
+    def test_level_never_carries_a_frethandmutes_container(self):
+        # An offline converter template once suggested this was required, but a
+        # real, live-confirmed-loading chart (cdlc-poc/alestorm/reference-chart-
+        # control/lead.xml) has no fretHandMutes anywhere at all; that stronger
+        # evidence wins, so OCE must never emit it.
         source = project()
         tree, _ = export_targets.rplus_local_folder(source, full_wem=WEM, preview_wem=WEM)
         manifest = json.loads(tree.entries['manifest.json'])
         chart_path = manifest['songs'][0]['arrangements'][0]['chart']
         root = ET.fromstring(tree.entries[chart_path])
         level = root.find('.//level')
-        tags = [c.tag for c in level]
-        self.assertIn('fretHandMutes', tags)
-        self.assertEqual(tags.index('fretHandMutes'), tags.index('chords') + 1)
-        self.assertEqual(level.find('fretHandMutes').get('count'), '0')
+        self.assertEqual(level.findall('fretHandMutes'), [])
 
     def test_phrases_have_no_rs2014_only_attributes_and_carry_a_cosmetic_color(self):
         # Confirmed against a real converted chart's full attribute union across
