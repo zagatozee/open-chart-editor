@@ -134,6 +134,25 @@ class RPlusWemTests(unittest.TestCase):
         with mock.patch.object(os, 'name', 'posix'):
             self.assertIsNone(rplus_wem.wav2wem_executable())
 
+    def test_wav2wem_fix_subtype_patches_stereo_output(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'audio.wem'
+            data = bytearray(64)
+            struct.pack_into('<H', data, 22, 2)  # channels
+            struct.pack_into('<I', data, 40, 0)  # wav2wem's unconfirmed stereo placeholder
+            path.write_bytes(bytes(data))
+            rplus_wem._wav2wem_fix_subtype(path)
+            self.assertEqual(struct.unpack_from('<I', path.read_bytes(), 40)[0], 3)
+
+    def test_wav2wem_fix_subtype_rejects_non_stereo(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'audio.wem'
+            data = bytearray(64)
+            struct.pack_into('<H', data, 22, 1)  # mono
+            path.write_bytes(bytes(data))
+            with self.assertRaises(pack_io.ProjectError):
+                rplus_wem._wav2wem_fix_subtype(path)
+
     def test_encode_pair_falls_back_to_wav2wem_when_no_wwise(self):
         wem_header = bytearray(64)
         wem_header[0:4] = b'RIFF'

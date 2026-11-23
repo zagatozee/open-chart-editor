@@ -9,9 +9,16 @@ reimplements (not a wrapper around Wwise itself - see its README for the actual
 pipeline). Preferred when a local Wwise install is present (Audiokinetic's own real
 encoder, correct by construction); this is the fallback when it isn't.
 
-Live-verified (2026-11-23): a 7-second test tone encoded through `bin/wav2wem.exe`
-decodes cleanly in vgmstream with the exact source duration and a real, non-silent
-signal, matching the result from this machine's genuine Wwise install.
+Live-verified (2026-11-23) in the actual Rocksmith+ client, not just vgmstream: an
+early pass loaded cleanly (no JAZZ-01 or other admission error) but played with no
+audio at all - vgmstream and ffmpeg both reported a correct, non-silent decode, but
+the container's `subtype` field (RIFF offset 40; the same field `_wwise_fix_header`
+patches for the Wwise path) is only confirmed by wav2wem for mono output
+(`subtypeForChannels` in `source/wem.go`); for stereo - what `encode_pair` always
+produces - it emits an unconfirmed placeholder of `0`, where genuine Wwise stereo
+output always has `3`. `rplus_wem._wav2wem_fix_subtype` patches this after every
+conversion. With that fix, a real R+ CDLC candidate (chart + wav2wem-encoded
+full/preview WEMs) loads and plays with audio in the actual client.
 
 **Bundling note:** OCE invokes `bin/wav2wem.exe` as a separate subprocess (never links
 its Go library into OCE's own code), which is the standard "mere aggregation" case

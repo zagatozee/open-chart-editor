@@ -127,12 +127,32 @@ def wav2wem_executable():
     return None
 
 
+def _wav2wem_fix_subtype(path):
+    """wav2wem (as of the vendored commit) only confirmed its 'subtype'
+    field (offset 40, the same field _wwise_fix_header patches) for mono
+    output (0x4101); for stereo - what encode_pair always produces, via
+    ffmpeg '-ac 2' - it emits an unconfirmed placeholder of 0. That file
+    decodes fine in vgmstream (duration, signal all correct) and passes R+'s
+    own chart/audio admission, but is silently inaudible in actual
+    gameplay: confirmed live, in-game, on a real R+ CDLC session. The real
+    Wwise encoder's stereo output always has 3 there; patch it to match."""
+    with open(path, 'r+b') as handle:
+        handle.seek(22)
+        channels = struct.unpack('<H', handle.read(2))[0]
+        if channels != 2:
+            raise pack_io.ProjectError('wav2wem fallback only supports stereo output (got '
+                                        + str(channels) + ' channels)')
+        handle.seek(40)
+        handle.write(struct.pack('<I', 3))
+
+
 def _wav2wem_convert(exe_path, source_wav, label):
     with tempfile.TemporaryDirectory(prefix='oce-rplus-wav2wem-') as directory:
         wem = Path(directory) / 'out.wem'
         _run([exe_path, str(source_wav), '-o', str(wem), '-q', '6'], label + ' wav2wem conversion')
         if not wem.is_file():
             raise pack_io.ProjectError(label + ' wav2wem conversion produced no WEM output')
+        _wav2wem_fix_subtype(wem)
         return wem.read_bytes()
 
 
