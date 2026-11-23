@@ -99,6 +99,15 @@ def _snap_chart_to_grid(root):
             if new_sustain < 0:
                 continue
         record('note', time, new_time, sustain or None, new_sustain if sustain else None)
+        # Any bendValues child is timed relative to the note's own onset at
+        # authoring time; shifting the note without shifting these along with
+        # it leaves them misaligned against the snapped onset/sustain window
+        # (observed live: this alone caused native admission to reject the
+        # arrangement), so carry them by the same delta.
+        delta = new_time - time
+        if abs(delta) > 1e-9:
+            for point in note.findall('./bendValues/bendValue'):
+                point.set('time', f'{float(point.get("time", 0)) + delta:.6f}')
         note.set('time', f'{new_time:.6f}')
         if sustain > 0:
             note.set('sustain', f'{new_sustain:.6f}')

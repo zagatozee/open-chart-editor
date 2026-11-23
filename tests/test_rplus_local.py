@@ -132,6 +132,36 @@ class RPlusLocalTests(unittest.TestCase):
         self.assertAlmostEqual(float(tone_change.get('startTime')), 0.125, places=3)
         self.assertEqual({entry['kind'] for entry in audit}, {'note', 'toneIteration'})
 
+    def test_snap_chart_to_grid_carries_bend_values_along_with_their_note(self):
+        # Found via live bisection: a note's bendValues are timed relative to
+        # its authored onset, so shifting the note without shifting them left
+        # a bendValue before the snapped note's own onset, which a real client
+        # rejects outright (confirmed: this alone was reproducible as the
+        # JAZZ-01 cause on an otherwise-fixed real chart).
+        chart = ET.fromstring('''<song>
+            <ebeats count="2"><ebeat time="0" denominator="4" /><ebeat time="0.5" denominator="4" /></ebeats>
+            <levels count="1"><level difficulty="0">
+                <notes count="1"><note time="0.124" sustain="0.249">
+                    <bendValues count="2">
+                        <bendValue time="0.124" step="2.000" />
+                        <bendValue time="0.250" step="0.000" />
+                    </bendValues>
+                </note></notes>
+                <chords count="0"></chords>
+            </level></levels>
+            <toneIterations count="0"></toneIterations>
+        </song>''')
+        rplus_local._snap_chart_to_grid(chart)
+        note = chart.find('.//note')
+        delta = float(note.get('time')) - 0.124
+        points = chart.findall('.//bendValue')
+        self.assertAlmostEqual(float(points[0].get('time')), 0.124 + delta)
+        self.assertAlmostEqual(float(points[1].get('time')), 0.250 + delta)
+        # The first bendValue started exactly at the note's own onset, as a
+        # real chart's always does or later; that must still hold after the
+        # snap shifts both the note and its bendValues together.
+        self.assertGreaterEqual(float(points[0].get('time')), float(note.get('time')) - 1e-9)
+
     def test_chart_has_no_rs2014_only_elements_and_matches_the_canonical_r_plus_element_order(self):
         # Confirmed against the official converter's own resources/schema.xml and
         # a real converted chart for the same song: a genuine R+ chart never has
