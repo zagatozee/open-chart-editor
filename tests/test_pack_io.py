@@ -125,6 +125,20 @@ def _duplicate_manifest_arrangement(feedpak_bytes, mutate=lambda entry: entry):
 
 
 class PackIOTests(unittest.TestCase):
+    def test_save_xml_formats_decimal_values_to_exactly_three_places(self):
+        # Confirmed against a real, live-confirmed-loading R+ chart: decimal
+        # fields are always "X.XXX", never a longer or shorter precision.
+        # Shared by every exporter built on save_xml(), not just R+, since a
+        # stock RS2014/FeedBack XML consumer is just as entitled to clean,
+        # consistent formatting and none of these fields are R+-specific.
+        song = project()
+        song['arrangements'][0]['notes'][0]['time'] = 1.5
+        root = ET.fromstring(p.save_xml(song))
+        note = root.find('.//note')
+        self.assertRegex(note.get('time'), r'^-?\d+\.\d{3}$')
+        self.assertEqual(note.get('time'), '1.500')
+        self.assertRegex(root.findtext('songLength'), r'^-?\d+\.\d{3}$')
+
     def test_a_manifest_with_a_verbatim_duplicate_arrangement_entry_loads_with_a_warning(self):
         corrupted = _duplicate_manifest_arrangement(p.save_feedpak(project()))
         loaded = p.load_feedpak(corrupted)
@@ -1140,7 +1154,7 @@ class PackIOTests(unittest.TestCase):
         self.assertEqual(note['time'],4)
         self.assertEqual(note['techniques']['bend_values'],[{'t':0,'v':0},{'t':0.25,'v':1}])
         saved=ET.fromstring(p.save_xml(imported))
-        self.assertEqual(saved.find('./levels/level/chords/chord/chordNote/bendValues/bendValue[2]').get('time'),'4.25')
+        self.assertEqual(saved.find('./levels/level/chords/chord/chordNote/bendValues/bendValue[2]').get('time'),'4.250')
     def test_all_native_feedpak_exports_validate_against_installed_119_schemas(self):
         if jsonschema is None or not SCHEMAS.is_dir():
             self.skipTest('Installed public Feedpak1.19 schemas/jsonschema unavailable')

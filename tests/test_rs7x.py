@@ -44,7 +44,7 @@ class Rs7xExportTests(unittest.TestCase):
         tuning = root.find('tuning').attrib
         self.assertEqual([tuning[f'string{i}'] for i in range(7)], ['0'] * 6 + ['-2'])
         notes = {(n.get('time'), n.get('string'), n.get('fret')) for n in root.iter('note')}
-        self.assertEqual(notes, {('0.5', '6', '0'), ('0.75', '0', '3')}, 'low B is string 6, low E string 0')
+        self.assertEqual(notes, {('0.500', '6', '0'), ('0.750', '0', '3')}, 'low B is string 6, low E string 0')
         template = root.find('./chordTemplates/chordTemplate').attrib
         self.assertEqual((template['fret0'], template['finger0'], template['fret6'], template['finger6']), ('4', '3', '2', '1'))
         self.assertEqual({c.get('string') for c in root.iter('chordNote')}, {'0', '6'})

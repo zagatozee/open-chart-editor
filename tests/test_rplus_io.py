@@ -305,7 +305,7 @@ class WriteTests(unittest.TestCase):
         name = f'Official_Lead1_{LEAD}_v5.xml'
         root = ET.fromstring(files[name])
         self.assertEqual(root.findtext('offset'), '0.000')
-        self.assertEqual(root.find('levels/level/notes/note').get('time'), '1.5')
+        self.assertEqual(root.find('levels/level/notes/note').get('time'), '1.500')
         self.assertEqual(float(root.find('ebeats/ebeat').get('time')), 0.0)
 
     def test_edited_keyboard_becomes_next_revision_and_keeps_untouched_notes(self):

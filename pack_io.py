@@ -2452,6 +2452,39 @@ def _validate_stock_records(arr):
                 raise ProjectError('Stock Rocksmith2014 supports at most 32 bend points per note; simplify the curve explicitly or retain its complete data as Feedpak/JSON')
 
 
+_DECIMAL_RE = re.compile(r'^-?\d+\.\d+$')
+# These top-level elements carry a float value as text (not an attribute) and
+# are always formatted to three decimals in a real chart, even when zero
+# (confirmed: startBeat/averageTempo/offset are "0.000", never bare "0").
+_DECIMAL_TEXT_TAGS = ('songLength', 'averageTempo', 'offset', 'startBeat')
+# bendValue's own attributes are always float-formatted in a real chart too,
+# even for a whole-number step (confirmed: "0.000"/"2.500", never bare "0");
+# this writer emits step as a plain str(int-or-float), so it needs forcing
+# here same as the text tags above rather than the generic already-has-a-dot
+# sweep below.
+_DECIMAL_FORCE_ATTRS = {'bendValue': ('time', 'step')}
+
+
+def _normalize_decimals(root):
+    """Every decimal-valued attribute in a real chart is formatted to exactly
+    three decimal places (confirmed against a real, live-confirmed-loading R+
+    chart: 2756 of 2757 such values); this writer's own formatting varies (6
+    decimals, or an unpadded single digit), which a strict native parser may
+    reject. Shared by every exporter built on save_xml() - RS2014/FeedBack as
+    well as R+ - since none of these fields are format-specific."""
+    for element in root.iter():
+        for key, value in element.attrib.items():
+            if _DECIMAL_RE.match(value):
+                element.set(key, f'{float(value):.3f}')
+        for key in _DECIMAL_FORCE_ATTRS.get(element.tag, ()):
+            if element.get(key) is not None:
+                element.set(key, f'{float(element.get(key)):.3f}')
+    for tag in _DECIMAL_TEXT_TAGS:
+        element = root.find(tag)
+        if element is not None and element.text is not None:
+            element.text = f'{float(element.text):.3f}'
+
+
 def save_xml(project, arrangement_id=None, *, rs7x=False, rplus_native=False):
     """rs7x: the arrangement has been put in the RS7X order by rs7x.stock_order
     (DLC Builder export of seven-string guitar only). rplus_native leaves
@@ -2640,6 +2673,7 @@ def save_xml(project, arrangement_id=None, *, rs7x=False, rplus_native=False):
             value=phrase_rows[i].get('maxDifficulty',phrase_rows[i].get('max_difficulty',highest)) if i<len(phrase_rows) else highest
             definition.set('maxDifficulty',str(value))
     _xml_capo_coordinates(root,exporting=True,include_levels=not bool(arr.get('difficulties')))
+    _normalize_decimals(root)
     ET.indent(root)
     return ET.tostring(root,encoding='utf-8',xml_declaration=True)
 

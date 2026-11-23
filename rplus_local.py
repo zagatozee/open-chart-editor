@@ -325,34 +325,12 @@ def _admission(root):
     return sorted(set(issues))
 
 
-_DECIMAL_RE = re.compile(r'^-?\d+\.\d+$')
-# These top-level elements carry a float value as text (not an attribute) and
-# are always formatted to three decimals in a real chart, even when zero
-# (confirmed: startBeat/averageTempo/offset are "0.000", never bare "0").
-_DECIMAL_TEXT_TAGS = ('songLength', 'averageTempo', 'offset', 'startBeat')
-# bendValue's own attributes are always float-formatted in a real chart too,
-# even for a whole-number step (confirmed: "0.000"/"2.500", never bare "0");
-# pack_io writes step as a plain str(int-or-float), so it needs forcing here
-# same as the text tags above rather than the generic already-has-a-dot sweep.
-_DECIMAL_FORCE_ATTRS = {'bendValue': ('time', 'step')}
-
-
-def _normalize_decimals(root):
-    """Every decimal-valued attribute in a real chart is formatted to exactly
-    three decimal places (confirmed: 2756 of 2757 such values in a real,
-    live-confirmed-loading chart); OCE's own formatting varies (6 decimals,
-    or an unpadded single digit), which a strict native parser may reject."""
-    for element in root.iter():
-        for key, value in element.attrib.items():
-            if _DECIMAL_RE.match(value):
-                element.set(key, f'{float(value):.3f}')
-        for key in _DECIMAL_FORCE_ATTRS.get(element.tag, ()):
-            if element.get(key) is not None:
-                element.set(key, f'{float(element.get(key)):.3f}')
-    for tag in _DECIMAL_TEXT_TAGS:
-        element = root.find(tag)
-        if element is not None and element.text is not None:
-            element.text = f'{float(element.text):.3f}'
+# Moved to pack_io._normalize_decimals so every exporter built on save_xml()
+# (RS2014/FeedBack as well as R+) gets consistent, clean decimal formatting;
+# _chart() below still calls it again at the end, since R+-specific mutations
+# applied after the initial save_xml() call (grid-snapping, refId, etc.)
+# introduce their own freshly-formatted values that need the same pass.
+_normalize_decimals = pack_io._normalize_decimals
 
 
 def _chart(project, arr, song_id, arrangement_id, rows, role):

@@ -295,7 +295,7 @@ class RPlusLocalTests(unittest.TestCase):
             self.assertRegex(element.text, r'^-?\d+\.\d{3}$', f'{tag}={element.text!r}')
         for element in root.iter():
             for key, value in element.attrib.items():
-                if rplus_local._DECIMAL_RE.match(value):
+                if pack_io._DECIMAL_RE.match(value):
                     self.assertRegex(value, r'^-?\d+\.\d{3}$', f'{element.tag}@{key}={value!r}')
 
     def test_dense_phrase_counts_chord_pitches_not_just_standalone_notes(self):
