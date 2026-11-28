@@ -41,6 +41,54 @@ class FeedPakToneKeyImportTests(unittest.TestCase):
         arranged=p._arrangement(source,{'id':'lead','name':'Lead','type':'guitar','tuning':[0]*6,'tones':{}},0)
         self.assertEqual(arranged['tones']['base'],'Dist')
 
+    def test_single_definition_with_no_base_or_changes_is_bound_not_left_toneless(self):
+        """Seen in a real Rocksmith-converted FeedPak: a bass part saved with
+        only `definitions`, no `base`, leaves nothing bound at all even
+        though the one tone is unambiguous."""
+        source={'tones':{'definitions':[{'Key':'BassClean','GearList':{'Amp':{'Key':'Amp_A'}}}]}}
+        arranged=p._arrangement(source,{'id':'bass','name':'Bass','type':'bass','tuning':[0]*4},0)
+        self.assertEqual(arranged['tones']['base'],'BassClean')
+
+    def test_multiple_definitions_with_no_base_or_changes_stays_unbound(self):
+        """Ambiguous (which of several is the base?) - left alone, not guessed."""
+        source={'tones':{'definitions':[{'Key':'A','GearList':{'Amp':{'Key':'Amp_A'}}},
+                                         {'Key':'B','GearList':{'Amp':{'Key':'Amp_B'}}}]}}
+        arranged=p._arrangement(source,{'id':'bass','name':'Bass','type':'bass','tuning':[0]*4},0)
+        self.assertNotIn('base',arranged['tones'])
+
+
+class BassStringCountImportTests(unittest.TestCase):
+    """Seen in a real Rocksmith2014-converted FeedPak: its converter always
+    emits a six-slot all-zero tuning regardless of instrument, so a bass
+    part with no declared stringCount imported as a six-string guitar-tuned
+    bass instead of the four-string part it actually is."""
+    def test_padded_six_slot_bass_with_notes_only_on_strings_0_3_is_corrected_to_four(self):
+        source={'tuning':[0]*6,'notes':[{'t':0,'s':0,'f':3,'sus':0},{'t':1,'s':3,'f':2,'sus':0}],
+                'chords':[{'t':2,'notes':[{'s':1,'f':1},{'s':2,'f':0}]}]}
+        arranged=p._arrangement(source,{'id':'bass','name':'Bass','type':'bass'},0)
+        self.assertEqual((arranged['stringCount'],arranged['tuning'],arranged['basePitches']),(4,[0,0,0,0],[28,33,38,43]))
+
+    def test_explicit_stringcount_is_never_overridden(self):
+        source={'tuning':[0]*6,'stringCount':6,'notes':[{'t':0,'s':0,'f':3,'sus':0}]}
+        arranged=p._arrangement(source,{'id':'bass','name':'Bass','type':'bass'},0)
+        self.assertEqual(arranged['stringCount'],6)
+
+    def test_a_note_on_string_4_or_5_blocks_the_correction(self):
+        source={'tuning':[0]*6,'notes':[{'t':0,'s':4,'f':3,'sus':0}]}
+        arranged=p._arrangement(source,{'id':'bass','name':'Bass','type':'bass'},0)
+        self.assertEqual(arranged['stringCount'],6)
+
+    def test_nonzero_authored_tuning_blocks_the_correction(self):
+        source={'tuning':[0,0,0,0,0,-2],'notes':[{'t':0,'s':0,'f':3,'sus':0}]}
+        arranged=p._arrangement(source,{'id':'bass','name':'Bass','type':'bass'},0)
+        self.assertEqual(arranged['stringCount'],6)
+
+    def test_guitar_is_never_corrected_even_with_the_same_shape(self):
+        """Not touching the top string(s) is common and legitimate on guitar."""
+        source={'tuning':[0]*6,'notes':[{'t':0,'s':0,'f':3,'sus':0}]}
+        arranged=p._arrangement(source,{'id':'lead','name':'Lead','type':'guitar'},0)
+        self.assertEqual(arranged['stringCount'],6)
+
 
 class TonesToRigsOnSaveTests(unittest.TestCase):
     """SPECULATIVE (feedpak_rig.py, pack_io._apply_tone_rigs): one FeedPak
