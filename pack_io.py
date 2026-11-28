@@ -912,6 +912,18 @@ def _arrangement(raw, entry, index, drums=False):
     kind = entry.get('type', raw.get('type', inferred))
     kind = 'keys' if kind in ('piano', 'keyboard') else kind
     tuning = copy.deepcopy(entry.get('tuning', raw.get('tuning', [0] * len(BASES.get(kind, [0]*6)))))
+    # A source with no declared stringCount, whose bass part carries the generic
+    # six-slot all-zero default (not an authored tuning) and whose notes/chords
+    # never touch string index 4 or 5, was padded to a width that doesn't match
+    # what it actually plays - seen from a Rocksmith2014-converted FeedPak whose
+    # conversion tool always emits six tuning slots regardless of instrument.
+    # Correcting to the narrowest width the content actually uses is safe here
+    # specifically because every note is already accounted for; it is not
+    # applied to guitar, where legitimately not using a top string is common.
+    if kind == 'bass' and 'stringCount' not in raw and 'stringCount' not in entry and len(tuning) > 4 and all(v == 0 for v in tuning):
+        used = [n.get('s', 0) for n in raw.get('notes', [])] + [cn.get('s', 0) for c in raw.get('chords', []) for cn in c.get('notes', [])]
+        if used and max(used) <= 3:
+            tuning = tuning[:4]
     arr = {'id': entry.get('id', f'arr{index}'), 'name': entry.get('name', raw.get('name', f'Arrangement {index+1}')), 'type': kind, 'tuning': tuning, 'stringCount': raw.get('stringCount', len(tuning)), 'basePitches': copy.deepcopy(raw.get('basePitches') or _instrument_bases(kind,raw.get('stringCount',len(tuning)))), 'capo': entry.get('capo', raw.get('capo', 0)), 'notes': [_note(n, i, kind == 'keys', drums) for i,n in enumerate(raw.get('hits' if drums else 'notes', []))], 'chords': copy.deepcopy(raw.get('chords', [])), 'chord_templates': copy.deepcopy(raw.get('templates', [])), 'anchors': copy.deepcopy(raw.get('anchors', [])), 'handshapes': copy.deepcopy(raw.get('handshapes', [])), '_wire': copy.deepcopy(raw), '_entry': copy.deepcopy(entry)}
     _restore_layout(arr,raw,entry)
     arr['centOffset']=entry.get('centOffset',raw.get('centOffset',0))
@@ -936,6 +948,15 @@ def _arrangement(raw, entry, index, drums=False):
                     seen[name]=1
                 named[name]=t
             tones['definitions'] = named
+        # A source with exactly one tone definition and no explicit base/changes
+        # (seen in at least one Rocksmith-converted FeedPak: a bass part saved
+        # with only `definitions`, no `base`) leaves nothing bound at all -
+        # the one candidate is unambiguous, so bind it rather than leave the
+        # part silently toneless.
+        if not (isinstance(tones.get('base'),str) and tones['base']) and not tones.get('changes'):
+            names=list(tones.get('definitions') or {})
+            if len(names)==1:
+                tones['base']=names[0]
         arr['tones'] = tones
     arr['chords'] = [_chord(c,i,keys=kind=='keys') for i,c in enumerate(raw.get('chords',[]))]
     _materialize_chords(arr)

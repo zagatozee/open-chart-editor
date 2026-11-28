@@ -17,6 +17,7 @@ import bisect
 import copy
 import datetime
 import hashlib
+import io
 import json
 import math
 import re
@@ -357,6 +358,25 @@ def _beat_map_choice(charts, grid, grid_times, grid_beats):
     return {'chosen': chosen_index, 'clusters': rows}
 
 
+def _album_art_to_cover(data):
+    """R+'s own album_art.jpg -> OCE's cover shape (pack_io.validate_cover
+    requires a PNG, never re-encoding pixels itself - this is the one
+    place a lossy re-encode happens, converting the source's own JPEG to
+    PNG so the art round-trips through every export format that embeds a
+    cover)."""
+    try:
+        from PIL import Image
+        image = Image.open(io.BytesIO(data))
+        image.load()
+        buffer = io.BytesIO()
+        image.convert('RGB').save(buffer, 'PNG')
+        cover = {'name': 'cover.png', 'data': base64.b64encode(buffer.getvalue()).decode('ascii')}
+        pack_io.validate_cover(cover)
+        return cover
+    except Exception:
+        return None
+
+
 def load_rplus_folder(entries):
     """Editable project from an R+ song folder's root files."""
     metadata = {}
@@ -475,6 +495,13 @@ def load_rplus_folder(entries):
     for key, field in (('title', 'songName'), ('artist', 'artistName'), ('album', 'albumName'), ('year', 'songYear')):
         if metadata.get(field) not in (None, ''):
             project[key] = metadata[field]
+    art_name = next((n for n in entries if '/' not in n and n.lower() in ('album_art.jpg', 'album_art.jpeg')), None)
+    if art_name:
+        cover = _album_art_to_cover(entries[art_name])
+        if cover:
+            project['cover'] = cover
+        else:
+            warnings.append('Original album_art.jpg could not be read as an image; cover was not imported')
     if lyrics:
         root = lyric_roots[0][0]
         if root.tag == 'trueVocals':

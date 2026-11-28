@@ -105,6 +105,27 @@ class ReadTests(unittest.TestCase):
         self.assertEqual(len(project['beats']), 15)
         self.assertAlmostEqual(project['duration'], 7.5)
 
+    def test_unreadable_album_art_is_skipped_with_a_warning_not_a_failure(self):
+        """The default fixture's album_art.jpg isn't a real image."""
+        project = open_folder()
+        self.assertNotIn('cover', project)
+        self.assertTrue(any('album_art.jpg' in w for w in project['import_warnings']))
+
+    def test_real_album_art_is_imported_as_the_project_cover(self):
+        from PIL import Image
+        buffer = io.BytesIO()
+        Image.new('RGB', (64, 64), (10, 20, 30)).save(buffer, 'JPEG')
+        project = open_folder(**{'album_art.jpg': buffer.getvalue()})
+        self.assertIn('cover', project)
+        p.validate_cover(project['cover'])
+
+    def test_missing_album_art_leaves_no_cover_and_no_warning(self):
+        entries = folder()
+        del entries['album_art.jpg']
+        project = e.load_folder_archive(as_zip(entries))
+        self.assertNotIn('cover', project)
+        self.assertFalse(any('album_art' in w for w in project['import_warnings']))
+
     def test_arrangement_and_lyrics_offsets_shift_their_timelines_earlier(self):
         lyrics = LYRICS.replace(b'<trueVocals>', b'<trueVocals><offset>0.500</offset>')
         project = open_folder(**{f'lyrics_{SONG}_en_v0.xml': lyrics})
