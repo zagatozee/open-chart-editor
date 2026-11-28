@@ -110,6 +110,11 @@ def _gear_vocab(gear_key, slot):
     if entry.get('type') == 'Cabinets':
         mic, position = _cab_mic_position(category)
         return 'cab', 'cab', name, mic, position
+    if category == 'Filter' and 'eq' in (gear_key + (name or '')).lower():
+        # The catalog files real EQs (Rack_StudioEQ, Pedal_EQ8, ...) under the
+        # same "Filter" category as wah/envelope filters, but #25 gives EQ its
+        # own role and reserves bass/mid/treble's dB form for it specifically.
+        return 'eq', 'eq', name, None, None
     role, kind = _CATEGORY_ROLE_KIND.get(category, (None, None))
     return role, kind, name, None, None
 
@@ -171,7 +176,7 @@ def _clamp01(value):
     return 0.0 if value < 0 else 1.0 if value > 1 else value
 
 
-def _shape_value(control_key, defined, raw, knob_meta):
+def _shape_value(control_key, defined, raw, knob_meta, role=None):
     """Normalized position, or {value, unit}, per #25's allowed forms for a
     defined control; an undefined (custom) key keeps whatever shape the
     catalog's own unit implies, richer than a bare position where we can."""
@@ -184,6 +189,11 @@ def _shape_value(control_key, defined, raw, knob_meta):
         allow_position = True if is_hz_band else (spec[1] if spec else True)
         physical_unit = spec[2] if spec else None
         physical_catalog_units = spec[3] if spec else ()
+        if control_key in ('bass', 'mid', 'treble') and role != 'eq':
+            # #25: dB is defined for these only "on an eq block" - an amp's
+            # tone stack is a position, even when the catalog's own knob
+            # happens to be denominated in dB.
+            physical_catalog_units = ()
     else:
         # Custom key: no form restriction, so prefer whatever richer physical
         # unit the catalog states over a bare 0..1 position.
@@ -250,7 +260,7 @@ def _block_for(slot, item):
         control_key, defined = _fold_knob(label or knob_key, role, (meta or {}).get('unit'))
         if not control_key:
             continue
-        params[control_key] = _shape_value(control_key, defined, raw, meta)
+        params[control_key] = _shape_value(control_key, defined, raw, meta, role)
     if mic:
         params['mic'] = mic
     if mic_position:
@@ -310,3 +320,25 @@ def resolve_control_key(gear_key, slot, knob_key):
     role, _, _, _, _ = _gear_vocab(gear_key, slot)
     control_key, _ = _fold_knob(label, role, meta.get('unit'))
     return control_key
+
+
+def resolve_control_value(gear_key, slot, knob_key, raw_value):
+    """The exported value for one GearList knob at a given raw reading,
+    shaped exactly as _block_for's own params entry for that knob would be
+    (SPECULATIVE, issue #34): a tones.automation point's value must carry
+    the same scale as the block's base value for that control - a raw
+    knob reading (e.g. Gain 60 on a 1-100 knob) sent straight through is
+    out of range for the 0..1 position (or {value,unit}) a Reader expects
+    (feedpak-spec S6.9.2 Values), and gets clamped or the whole point
+    dropped. Returns None when the knob is unknown or is `mix`."""
+    meta = (_CATALOG.get(gear_key) or {}).get('knobs', {}).get(knob_key)
+    if not meta:
+        return None
+    label = meta.get('label') or knob_key
+    if _slug(label) == 'mix':
+        return None
+    role, _, _, _, _ = _gear_vocab(gear_key, slot)
+    control_key, defined = _fold_knob(label, role, meta.get('unit'))
+    if not control_key:
+        return None
+    return _shape_value(control_key, defined, raw_value, meta, role)

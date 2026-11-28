@@ -935,6 +935,17 @@ def _arrangement(raw, entry, index, drums=False):
     tones = copy.deepcopy(entry.get('tones') or raw.get('tones'))
     if isinstance(tones,dict):
         tones['changes'] = [{**c,'time':c.get('t',0)} for c in tones.get('changes',[])]
+        # SPECULATIVE (issue #34): tones.automation on the wire is always in
+        # feedpak-spec S6.9.2 shape (rig/block/param|field, t/v points) -
+        # never OCE's own editable shape, which only ever exists after this
+        # function runs. Kept verbatim for re-export (foreign lanes, or
+        # OCE's own from an earlier save, are never silently dropped); the
+        # editable array starts empty, since nothing here is yet addressable
+        # by tone name/knob key the way the editor's own lanes are.
+        if isinstance(tones.get('automation'),list):
+            if tones['automation']:
+                tones['_automationSource']=copy.deepcopy(tones['automation'])
+            tones['automation']=[]
         if isinstance(tones.get('definitions'),list):
             # Two definitions sharing a name must not collapse into one on this list->dict
             # conversion (done for editing convenience); disambiguate instead of losing data.
@@ -1897,6 +1908,7 @@ def _exported_automation_lanes(arr_id, source_automation, definitions, rigs_by_i
         if not target:
             continue
         field=lane.get('field')
+        gear_key=None
         if field:
             if field not in ('mix','bypassed'):
                 continue
@@ -1914,11 +1926,21 @@ def _exported_automation_lanes(arr_id, source_automation, definitions, rigs_by_i
         for point in lane['points']:
             if not isinstance(point,dict) or not isinstance(point.get('time'),(int,float)) or isinstance(point.get('time'),bool) or not math.isfinite(point['time']):
                 continue
-            value=point.get('value')
-            if not isinstance(value,(int,float,str,bool)):
+            raw_value=point.get('value')
+            if not isinstance(raw_value,(int,float,str,bool)):
                 continue
-            if isinstance(value,float) and not math.isfinite(value):
+            if isinstance(raw_value,float) and not math.isfinite(raw_value):
                 continue
+            if field:
+                value=raw_value
+            else:
+                # The block's own params entry for this knob is already scaled
+                # (0..1 position, or {value,unit}); a lane must carry the same
+                # scale, not the raw GearList reading, or a Reader clamps or
+                # drops every point (feedpak-spec S6.9.2 Values).
+                value=feedpak_rig.resolve_control_value(gear_key,block,lane['param'],raw_value)
+                if value is None:
+                    continue
             entry={'t':point['time'],'v':value}
             if point.get('curve')=='linear':
                 entry['curve']='linear'
@@ -2197,8 +2219,17 @@ def save_feedpak(project,*,vocal_only=False):
                 for point in lane['points']:
                     beat=_grid_index(project.get('beats',[]),point['t']) if not own_tempos else None
                     if beat is not None:point['beat']=beat
-            if exported_automation:
-                tones['automation']=exported_automation
+            # Opaque passthrough (issue #34): a lane this save didn't just
+            # (re)generate - another tool's, or ours from before OCE could
+            # edit lanes in this session - is kept verbatim rather than
+            # silently dropped, unless this save just regenerated that exact
+            # (rig, block, control) triple, which supersedes it.
+            own_keys={(lane.get('rig'),lane.get('block'),lane.get('param') or lane.get('field')) for lane in exported_automation}
+            passthrough=[lane for lane in tones.pop('_automationSource',None) or []
+                         if isinstance(lane,dict) and (lane.get('rig'),lane.get('block'),lane.get('param') or lane.get('field')) not in own_keys]
+            merged_automation=exported_automation+passthrough
+            if merged_automation:
+                tones['automation']=merged_automation
             else:
                 tones.pop('automation',None)
             if isinstance(tones.get('definitions'),dict):

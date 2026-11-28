@@ -55,6 +55,37 @@ class ToneRigBuildTests(unittest.TestCase):
         self.assertEqual(level, {'id': 'level', 'role': 'utility', 'intent': {'kind': 'volume'},
                                   'params': {'level': {'value': -9.5, 'unit': 'dB'}}})
 
+    def test_amp_tone_stack_stays_a_position_even_when_the_catalog_knob_is_in_db(self):
+        """#25: bass/mid/treble's dB form is defined only 'on an eq block';
+        an amp's tone stack is a position even when its own catalog knob
+        happens to be dB-denominated (confirmed in the real catalog, e.g.
+        Bass_Amp_BT880B) - otherwise Rig Builder reads the number as a
+        0..1 knob position and -12 dB lands at the bottom of the knob."""
+        gears = json.loads(CATALOG.read_text(encoding='utf-8'))['gears']
+        gear = next(g for g in gears if g['key'] == 'Bass_Amp_BT880B')
+        bass_knob = next(k for k in gear['knobs'] if k['label'] == 'Bass')
+        self.assertEqual(bass_knob['unit'], 'db')
+        tone = {'GearList': {'Amp': {'Key': 'Bass_Amp_BT880B', 'KnobValues': {bass_knob['key']: -12}}}}
+        rig = fr.build_tone_rig(tone, 't')
+        value = rig['blocks'][0]['params']['bass']
+        self.assertIsInstance(value, float)
+        self.assertTrue(0 <= value <= 1)
+
+    def test_eq_role_keeps_bass_mid_treble_in_db(self):
+        """Rack_StudioEQ is filed under the catalog's "Filter" category
+        alongside wah/envelope filters, but it's an EQ - #25 reserves the
+        bass/mid/treble dB form for role eq specifically."""
+        tone = {'GearList': {'Rack1': {'Key': 'Rack_StudioEQ', 'KnobValues': {'Rack_StudioEQ_Bass': -3}}}}
+        rig = fr.build_tone_rig(tone, 't')
+        block = rig['blocks'][0]
+        self.assertEqual(block['role'], 'eq')
+        self.assertEqual(block['params']['bass'], {'value': -3, 'unit': 'dB'})
+
+    def test_wah_filter_role_is_not_misclassified_as_eq(self):
+        tone = {'GearList': {'PrePedal1': {'Key': 'Pedal_ModernWah'}}}
+        rig = fr.build_tone_rig(tone, 't')
+        self.assertEqual(rig['blocks'][0]['role'], 'filter')
+
     def test_cabinet_category_maps_to_mic_and_mic_position(self):
         tone = {'GearList': {'Cabinet': {'Key': 'Bass_Cab_AT1150BC_57_Cone'}}}
         rig = fr.build_tone_rig(tone, 't')

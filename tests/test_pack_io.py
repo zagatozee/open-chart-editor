@@ -172,11 +172,15 @@ class ToneAutomationExportTests(unittest.TestCase):
             return json.loads(z.read(manifest['arrangements'][0]['file']))['tones']
 
     def test_param_lane_folds_the_oce_knob_key_onto_the_exported_control(self):
+        """The lane's point values are raw GearList-scale knob readings (1..100
+        for Amp_AT120_Gain), not positions - they must come out shaped exactly
+        like the block's own params entry for that knob (feedpak-spec S6.9.2
+        Values), never passed through unscaled."""
         song=self._song([{'id':'a1','toneName':'Crunch','block':'Amp','param':'Amp_AT120_Gain',
-                           'points':[{'time':1,'value':0.2,'curve':'linear'},{'time':2,'value':0.9}]}])
+                           'points':[{'time':1,'value':60,'curve':'linear'},{'time':2,'value':90}]}])
         tones=self._export(song)
         self.assertEqual(tones['automation'],[{'rig':'oce-tone-lead-crunch','block':'amp','param':'gain',
-            'points':[{'t':1,'v':0.2,'curve':'linear','beat':2.0},{'t':2,'v':0.9,'beat':4.0}]}])
+            'points':[{'t':1,'v':59/99,'curve':'linear','beat':2.0},{'t':2,'v':89/99,'beat':4.0}]}])
         self.assertEqual(song['arrangements'][0]['tones']['automation'][0]['toneName'],'Crunch','live project kept the authored shape')
 
     def test_field_lane_carries_boolean_points(self):
@@ -204,6 +208,38 @@ class ToneAutomationExportTests(unittest.TestCase):
                           {'id':'missing-tone','toneName':'Nope','block':'Amp','param':'Amp_AT120_Gain','points':[{'time':0,'value':.5}]}])
         tones=self._export(song)
         self.assertNotIn('automation',tones)
+
+    def test_import_preserves_a_spec_shaped_automation_lane_verbatim_for_reexport(self):
+        """A lane already on the wire (another tool's, or our own from a
+        prior save) survives import->reexport unchanged, rather than being
+        silently dropped because OCE's editable model can't address it by
+        tone name (issue #34 review: "a pak's lanes load in spec shape,
+        normalizeProject keeps only lanes with a toneName... that drops
+        other tools' lanes... and OCE's own lanes after a reopen")."""
+        foreign=[{'rig':'some-other-tool-rig','block':'amp','param':'gain','points':[{'t':1,'v':0.5}]}]
+        source={'tones':{'base':'Crunch','changes':[],
+                          'definitions':{'Crunch':{'GearList':{'Amp':{'Key':'Amp_AT120'}}}},
+                          'automation':foreign}}
+        arranged=p._arrangement(source,{'id':'lead','name':'Lead','type':'guitar','tuning':[0]*6},0)
+        self.assertEqual(arranged['tones']['automation'],[])
+        self.assertEqual(arranged['tones']['_automationSource'],foreign)
+        song=project();song['arrangements'][0]=arranged
+        tones=self._export(song)
+        self.assertEqual(tones['automation'],foreign)
+        self.assertNotIn('_automationSource',tones)
+
+    def test_a_freshly_regenerated_lane_supersedes_the_passed_through_entry_for_the_same_control(self):
+        """The same (rig, block, control) triple from a prior save must not
+        appear twice once the editor's own lane for it is regenerated."""
+        song=self._song([{'id':'a1','toneName':'Crunch','block':'Amp','param':'Amp_AT120_Gain','points':[{'time':0,'value':60}]}])
+        stale=[{'rig':'oce-tone-lead-crunch','block':'amp','param':'gain','points':[{'t':0,'v':0.1}]},
+               {'rig':'some-other-tool-rig','block':'amp','param':'gain','points':[{'t':1,'v':0.5}]}]
+        song['arrangements'][0]['tones']['_automationSource']=stale
+        tones=self._export(song)
+        rigs=[lane['rig'] for lane in tones['automation']]
+        self.assertEqual(sorted(rigs),['oce-tone-lead-crunch','some-other-tool-rig'])
+        own=next(lane for lane in tones['automation'] if lane['rig']=='oce-tone-lead-crunch')
+        self.assertEqual(own['points'][0]['v'],59/99,'the freshly regenerated value, not the stale passthrough value')
 
 
 def original_png(width=16,height=16,color=(17,101,199)):
