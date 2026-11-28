@@ -21,7 +21,7 @@ from pathlib import Path, PurePosixPath
 from xml.etree import ElementTree as ET
 
 try:
-    from . import pack_io, rplus_io, rplus_local, rs7x, eof_io, charter_io
+    from . import pack_io, rplus_io, rplus_local, rs7x, rsxr, eof_io, charter_io
 except ImportError:
     import pack_io
     try:
@@ -31,6 +31,13 @@ except ImportError:
         _rs7x_spec=importlib.util.spec_from_file_location('open_chart_editor_rs7x',Path(__file__).with_name('rs7x.py'))
         rs7x=importlib.util.module_from_spec(_rs7x_spec)
         _rs7x_spec.loader.exec_module(rs7x)
+    try:
+        import rsxr
+    except ImportError:
+        import importlib.util
+        _rsxr_spec=importlib.util.spec_from_file_location('open_chart_editor_rsxr',Path(__file__).with_name('rsxr.py'))
+        rsxr=importlib.util.module_from_spec(_rsxr_spec)
+        _rsxr_spec.loader.exec_module(rsxr)
     try:
         import rplus_io
     except ImportError:
@@ -596,18 +603,30 @@ def _original_cover():
     return b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('>IIBBBBB',256,256,8,2,0,0,0))+chunk(b'IDAT',zlib.compress(pixels))+chunk(b'IEND',b'')
 
 
-def native_compatibility(project):
+def native_compatibility(project, *, legacy_rs7x=False):
+    """legacy_rs7x: for seven-string guitar only, use the older RS7X layout
+    (rs7string mod) instead of the default RSXR layout (rs-extended-range mod,
+    which also covers eight-string guitar and five/six-string bass - RS7X
+    never did either)."""
     rows=[]
     for arr in project.get('arrangements',[]):
         kind=arr.get('type'); count=arr.get('stringCount',len(arr.get('tuning',[])))
         hidden=arr.get('hidden') is True
         compatible=not hidden and arr.get('editorOnly') is not True and ((kind=='guitar' and count==6) or (kind=='bass' and count==4))
-        # Seven-string guitar goes to the DLC Builder project only, in the RS7X layout;
-        # 'compatible' (stock six/four strings) stays false so other targets are unchanged.
-        seven=rs7x.applies(arr)
+        # Extended-range charts go to the DLC Builder project only, in the RSXR
+        # layout by default (or the legacy RS7X layout for seven-string guitar
+        # if explicitly requested); 'compatible' (stock six/four strings) stays
+        # false either way so other targets are unchanged.
+        legacy=legacy_rs7x and rs7x.applies(arr)
+        extended=not legacy and rsxr.applies(arr)
+        reason=('Hidden: not included in builds; the chart remains in the full master.' if hidden
+            else 'Seven-string guitar: DLC Builder project only, in the legacy RS7X layout for the rs7string mod; the chart also remains in the full master.' if legacy
+            else 'Extended-range guitar/bass: DLC Builder project only, in the RSXR layout for the rs-extended-range mod; the chart also remains in the full master.' if extended
+            else ('Retained notation has no editable native tab conversion; source remains in the full master.' if arr.get('_notationOnly')
+            else rsxr.refusal(arr) or 'Stock RS2014 requires playable six-string guitar or four-string bass; chart remains in the full master.'))
         rows.append({'id':arr['id'],'name':arr.get('name',arr['id']),
-                     'type':kind,'stringCount':count,'compatible':compatible,'rs7x':seven,
-                     'reason':None if compatible else 'Hidden: not included in builds; the chart remains in the full master.' if hidden else 'Seven-string guitar: DLC Builder project only, in the RS7X layout for the rs7string mod; the chart also remains in the full master.' if seven else ('Retained notation has no editable native tab conversion; source remains in the full master.' if arr.get('_notationOnly') else rs7x.refusal(arr) or 'Stock RS2014 requires playable six-string guitar or four-string bass; chart remains in the full master.')})
+                     'type':kind,'stringCount':count,'compatible':compatible,'rs7x':legacy,'rsxr':extended,
+                     'reason':None if compatible else reason})
     return rows
 
 
@@ -723,11 +742,16 @@ def _tone_dto(definition, key, role):
 
 
 def rs2014_sources(project, arrangement_ids, *, include_vocals=False,
-                   audio=None, normalized_wav=None, author='Open Chart Editor', dlc_key=None):
+                   audio=None, normalized_wav=None, author='Open Chart Editor', dlc_key=None, legacy_rs7x=False):
     """Produce source files only. Unsupported charts are retained in master JSON.
 
     Selection is mandatory, except an explicitly empty instrumental list with
     include_vocals permits a vocals-only authoring source project.
+
+    legacy_rs7x: use the older RS7X layout (rs7string mod) for seven-string
+    guitar instead of the default RSXR layout (rs-extended-range mod); see
+    native_compatibility(). Eight-string guitar and five/six-string bass
+    always use RSXR, regardless of this flag - RS7X never covered them.
     """
     original=copy.deepcopy(project)
     work=copy.deepcopy(project)
@@ -737,15 +761,17 @@ def rs2014_sources(project, arrangement_ids, *, include_vocals=False,
     if not arrangement_ids and not include_vocals:
         raise pack_io.ProjectError('Select at least one instrumental or vocal source')
     by_id={arr['id']:arr for arr in work['arrangements']}
-    compatibility=native_compatibility(work)
-    supported={row['id'] for row in compatibility if row['compatible'] or row['rs7x']}
+    compatibility=native_compatibility(work,legacy_rs7x=legacy_rs7x)
+    supported={row['id'] for row in compatibility if row['compatible'] or row['rs7x'] or row['rsxr']}
     seven={row['id'] for row in compatibility if row['rs7x']}
+    extended={row['id'] for row in compatibility if row['rsxr']}
     for identifier in arrangement_ids:
         if identifier not in by_id:
             raise pack_io.ProjectError('Source arrangement ID not found: '+identifier)
         if identifier not in supported:
             raise pack_io.ProjectError('Selected chart is not stock RS2014 compatible: '+identifier+'; select a compatible subset explicitly. All charts remain in the master.')
         if identifier in seven:rs7x.validate(work,by_id[identifier])
+        if identifier in extended:rsxr.validate(work,by_id[identifier])
     pack_io.validate_cdlc_strings(work,arrangement_ids,include_vocals)
     tree=EntryTree()
     name,data=source_audio(work,audio)
@@ -784,7 +810,7 @@ def rs2014_sources(project, arrangement_ids, *, include_vocals=False,
     else:
         cover_data=_original_cover()
     tree.add(cover_path,cover_data)
-    warnings=[]; arrangements=[]; all_tones=[]; tone_map={}; native_projection={}; seven_records=[]
+    warnings=[]; arrangements=[]; all_tones=[]; tone_map={}; native_projection={}; seven_records=[]; rsxr_records=[]
     for index,identifier in enumerate(arrangement_ids):
         arr=by_id[identifier]; role=pack_io.arrangement_role(arr)
         path=f'arrangements/{index:02d}_{role}.xml'
@@ -792,6 +818,9 @@ def rs2014_sources(project, arrangement_ids, *, include_vocals=False,
             ordered={**work,'arrangements':[rs7x.stock_order(a) if a['id']==identifier else a for a in work['arrangements']]}
             xml=pack_io.save_xml(ordered,identifier,rs7x=True)
             seven_records.append(rs7x.describe(work,arr,path))
+        elif identifier in extended:
+            xml=pack_io.save_xml(work,identifier,rsxr=True)
+            rsxr_records.append(rsxr.describe(work,arr,path))
         else:
             xml=pack_io.save_xml(work,identifier)
         root=ET.fromstring(xml)
@@ -855,7 +884,10 @@ def rs2014_sources(project, arrangement_ids, *, include_vocals=False,
     tree.add('project.rs2dlc',_json(dto)); tree.add('tones.json',_json(tone_map))
     if seven_records:
         tree.add(rs7x.SIDECAR,_json(rs7x.sidecar(seven_records)))
-        warnings.append('Seven-string RS7X sources: '+', '.join(r['name'] for r in seven_records)+'. Stock DLC Builder builds six-string packages only and cannot write the RS7X block or the Rs7String6 tuning key; build these with an RS7X-aware tool (see rs7x.json). Players need the rs7string mod.')
+        warnings.append('Seven-string RS7X sources (legacy): '+', '.join(r['name'] for r in seven_records)+'. Stock DLC Builder builds six-string packages only and cannot write the RS7X block or the Rs7String6 tuning key; build these with an RS7X-aware tool (see rs7x.json). Players need the rs7string mod.')
+    if rsxr_records:
+        tree.add(rsxr.SIDECAR,_json(rsxr.sidecar(rsxr_records)))
+        warnings.append('Extended-range RSXR sources: '+', '.join(r['name'] for r in rsxr_records)+'. Stock DLC Builder builds six-string/four-string packages only and cannot write the SNXR SNG records, PSXR package or ExtendedRange manifest fields; build these with DotCharter or another RSXR-aware tool (see rsxr.json). Players need the rs-extended-range mod.')
     if default_cover: warnings.append('Original plain placeholder cover supplied; replace it with your own artwork if desired.')
     manifest={'version':1,'format':SOURCE_FORMAT,
               'readyToPlay':False,'stockCompatibility':compatibility,
@@ -864,6 +896,7 @@ def rs2014_sources(project, arrangement_ids, *, include_vocals=False,
               'audioSource':audio_path,'warnings':warnings,
               'nativeProjection':native_projection,
               'rs7x':rs7x.SIDECAR if seven_records else None,
+              'rsxr':rsxr.SIDECAR if rsxr_records else None,
               'projectFormat':'public DLCProject Version 1 DTO',
               'sha256':tree.hashes()}
     tree.add('source-manifest.json',_json(manifest))

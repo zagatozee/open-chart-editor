@@ -32,8 +32,10 @@ def seven(tuning=(-2, 0, 0, 0, 0, 0, 0)):
     return project
 
 
-def built(project, ids):
-    tree, report = e.rs2014_sources(project, ids)
+def built(project, ids, legacy_rs7x=True):
+    """Defaults to the legacy RS7X layout: this file tests that path specifically
+    (seven-string guitar now defaults to RSXR instead, see test_rsxr.py)."""
+    tree, report = e.rs2014_sources(project, ids, legacy_rs7x=legacy_rs7x)
     return tree.entries, report
 
 
@@ -92,20 +94,21 @@ class Rs7xExportTests(unittest.TestCase):
             project = seven()
             change(project['arrangements'][1])
             with self.subTest(message=message), self.assertRaisesRegex(p.ProjectError, message):
-                e.rs2014_sources(project, ['own-seven'])
+                e.rs2014_sources(project, ['own-seven'], legacy_rs7x=True)
 
-    def test_eight_string_and_extended_bass_refused(self):
+    def test_eight_string_and_extended_bass_use_rsxr_not_rs7x(self):
+        """RS7X 1.0 never covered these; RSXR (see test_rsxr.py) does, and is the default."""
         project = fixture()
         for identifier, kind, count in (('own-eight', 'guitar', 8), ('own-bass5', 'bass', 5)):
             arr = copy.deepcopy(project['arrangements'][0])
             arr.update(id=identifier, type=kind, role='bass' if kind == 'bass' else 'lead', stringCount=count, tuning=[0] * count, basePitches=p._instrument_bases(kind, count))
             project['arrangements'].append(arr)
         rows = {r['id']: r for r in e.native_compatibility(project)}
-        self.assertIn('Eight-string', rows['own-eight']['reason'])
-        self.assertIn('not defined in RS7X', rows['own-bass5']['reason'])
+        self.assertEqual((rows['own-eight']['rs7x'], rows['own-eight']['rsxr']), (False, True))
+        self.assertEqual((rows['own-bass5']['rs7x'], rows['own-bass5']['rsxr']), (False, True))
         for identifier in ('own-eight', 'own-bass5'):
-            with self.assertRaisesRegex(p.ProjectError, 'not stock RS2014 compatible'):
-                e.rs2014_sources(project, [identifier])
+            entries, _ = built(project, [identifier])
+            self.assertIn('rsxr.json', entries)
 
     def test_plain_xml_export_stays_stock_only(self):
         with self.assertRaisesRegex(p.ProjectError, 'six-string guitar'):
@@ -126,8 +129,11 @@ class FeedBackTargetsUntouchedTests(unittest.TestCase):
             self.assertFalse(any(b'Rs7String6' in z.read(name) or name.endswith('rs7x.json') for name in z.namelist()))
 
     def test_compatible_flag_unchanged_for_seven_string(self):
+        """Seven-string guitar defaults to RSXR now; RS7X is legacy opt-in (see test_rsxr.py)."""
         row = next(r for r in e.native_compatibility(seven()) if r['id'] == 'own-seven')
-        self.assertEqual((row['compatible'], row['rs7x']), (False, True))
+        self.assertEqual((row['compatible'], row['rs7x'], row['rsxr']), (False, False, True))
+        row = next(r for r in e.native_compatibility(seven(), legacy_rs7x=True) if r['id'] == 'own-seven')
+        self.assertEqual((row['compatible'], row['rs7x'], row['rsxr']), (False, True, False))
 
 
 if __name__ == '__main__':

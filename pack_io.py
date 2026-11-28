@@ -2485,11 +2485,17 @@ def _normalize_decimals(root):
             element.text = f'{float(element.text):.3f}'
 
 
-def save_xml(project, arrangement_id=None, *, rs7x=False, rplus_native=False):
+def save_xml(project, arrangement_id=None, *, rs7x=False, rsxr=False, rplus_native=False):
     """rs7x: the arrangement has been put in the RS7X order by rs7x.stock_order
-    (DLC Builder export of seven-string guitar only). rplus_native leaves
-    RS2014 named-tone fields out for the separate R+ chart adapter; the normal
-    RS2014 path retains its four-name export restriction."""
+    (DLC Builder export of seven-string guitar only, for the legacy rs7string
+    mod). rsxr: write the RSXR layout instead (seven/eight-string guitar or
+    five/six-string bass, for the current rs-extended-range mod; see rsxr.py) -
+    unlike rs7x this needs no reordering, the arrangement's own string order is
+    already positional. rplus_native leaves RS2014 named-tone fields out for the
+    separate R+ chart adapter; the normal RS2014 path retains its four-name
+    export restriction."""
+    if rs7x and rsxr:
+        raise ProjectError('RS7X and RSXR are mutually exclusive output layouts')
     validate_project(project)
     arr = next((a for a in project['arrangements'] if a['id'] == arrangement_id), project['arrangements'][0] if arrangement_id is None else None)
     if arr is None:
@@ -2508,9 +2514,11 @@ def save_xml(project, arrangement_id=None, *, rs7x=False, rplus_native=False):
     count = int(arr.get('stringCount', len(arr.get('tuning',[]))))
     if rs7x and not (kind == 'guitar' and count == 7 and arr.get('_rs7xOrdered')):
         raise ProjectError('The RS7X layout is for seven-string guitar in the RS7X string order')
-    if count != len(BASES[kind]) and not rs7x and not (rplus_native and kind == 'bass' and count in (5, 6)):
+    if rsxr and not ((kind == 'guitar' and count in (7, 8)) or (kind == 'bass' and count in (5, 6))):
+        raise ProjectError('The RSXR layout is for seven/eight-string guitar or five/six-string bass')
+    if count != len(BASES[kind]) and not rs7x and not rsxr and not (rplus_native and kind == 'bass' and count in (5, 6)):
         raise ProjectError('Rocksmith 2014 XML requires six-string guitar or four-string bass; extended charts must be saved as Feedpak')
-    columns = 7 if rs7x else 6
+    columns = 7 if rs7x else max(6, count) if rsxr else 6
     root = ET.fromstring(arr['_xml']) if arr.get('_xml') else ET.Element('song',version='7')
     def text(tag,value):
         el = root.find(tag)
@@ -2543,7 +2551,10 @@ def save_xml(project, arrangement_id=None, *, rs7x=False, rplus_native=False):
     offsets = arr['_rs7xOffsets'] if rs7x else _effective_tuning(arr)[0]
     for i in range(columns):
         tuning.set(f'string{i}',str(offsets[i] if i<len(offsets) else 0))
-    if tuning.get('strings') is not None:
+    if rsxr:
+        tuning.set('extendedRange','1')
+        tuning.set('strings',str(count))
+    elif tuning.get('strings') is not None:
         tuning.set('strings',str(count))   # Editor on Fire's count, kept in step
     def container(parent,tag,items):
         old = parent.find(tag)

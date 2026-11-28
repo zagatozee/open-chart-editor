@@ -499,7 +499,8 @@ def setup(app, context=None):
             tree,report=await asyncio.to_thread(export_targets.rs2014_sources,
                 project,payload.get('arrangement_ids'),include_vocals=payload.get('include_vocals') is True,
                 audio=supplied,normalized_wav=normalized,
-                author=payload.get('author') or project.get('charterName') or 'Open Chart Editor',dlc_key=payload.get('dlcKey'))
+                author=payload.get('author') or project.get('charterName') or 'Open Chart Editor',dlc_key=payload.get('dlcKey'),
+                legacy_rs7x=payload.get('legacyRs7x') is True)
             if payload.get('delivery')=='entries':
                 return {**tree.transport(),'manifest':report}
             from urllib.parse import quote
@@ -666,7 +667,13 @@ def setup(app, context=None):
         with tempfile.TemporaryDirectory(prefix='assist-',dir=cache) as directory:
             work=Path(directory);score=work/('score'+(Path(source.get('filename','score.gpx')).suffix.lower() or '.gpx'))
             score.write_bytes(base64.b64decode(source['source']))
-            environment={**os.environ,'GP_TO_FEEDPAK_LIB':str(config['root']/'lib'),'PYTHONIOENCODING':'utf-8'}
+            # Numba's default locator rejects some otherwise valid Windows
+            # site-packages paths (including this checkout's librosa notation
+            # module). An explicit writable cache root lets its cached JIT
+            # functions load normally; this is scratch data and is cleaned up
+            # with the assistance request.
+            numba_cache=work/'numba-cache';numba_cache.mkdir()
+            environment={**os.environ,'GP_TO_FEEDPAK_LIB':str(config['root']/'lib'),'PYTHONIOENCODING':'utf-8','NUMBA_CACHE_DIR':str(numba_cache)}
             def run(command,timeout):
                 try:process=subprocess.run(command,capture_output=True,text=True,timeout=timeout,env=environment,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
                 except subprocess.TimeoutExpired as exc:raise HTTPException(504,'Import assistance timed out') from exc
