@@ -85,6 +85,7 @@ MAX_MEMBERS = 4096
 MAX_COVER = 8 * 1024 * 1024
 MAX_RIG_LIBRARY = 8 * 1024 * 1024
 MAX_GUIDE_VOICE = 64 * 1024
+DEFAULT_RIG_LIBRARY_PATH = 'rigs/oce-guide-rigs.json'
 NOTE_TECH = ('sl slu bn bt bnv ho po hm hp pm mt vb tr ac tp ln fhm plk slp rh pkd fg ch sd ig').split()
 XML_TECH = dict(zip(NOTE_TECH, ('slideTo slideUnpitchTo bend bendType bendValues hammerOn pullOff harmonic harmonicPinch palmMute mute vibrato tremolo accent tap linkNext fretHandMute pluck slap rightHand pickDirection leftHand chordId scaleDegree ignore').split()))
 # These FeedBack advisory/teaching fields have no stock note XML attributes.
@@ -1718,6 +1719,23 @@ def _guide_voice_source_rig(guide_voice, rig_id, *, bypassed=False):
     return {'id':rig_id,'blocks':[block]}
 
 
+def _load_rig_library(manifest, entries):
+    """Shared rigs.json load for every OCE-side rig writer (guide voice, tone
+    rigs, ...), so they compose into one library instead of each defaulting
+    to a different file. Returns (entry_name, library_dict, had_existing_path)."""
+    existing_path=manifest.get('rigs')
+    if isinstance(existing_path,str) and existing_path:
+        name=_path(existing_path)
+        try:
+            library=_decode_json(entries[name]) if name in entries else None
+        except (ValueError,UnicodeError):
+            library=None
+        if not isinstance(library,dict) or not isinstance(library.get('rigs'),list):
+            raise ProjectError('Existing rig library is not a bounded rigs array; cannot add a rig')
+        return name,copy.deepcopy(library),True
+    return _path(DEFAULT_RIG_LIBRARY_PATH),{'version':1,'rigs':[]},False
+
+
 def _apply_guide_voice_rigs(project, manifest, entries):
     """Explicit opt-in only (arr['writeGuideVoiceRig']): binds the author's chosen
     offline guide instrument as a real portable source rig, so FeedBack and other
@@ -1728,19 +1746,7 @@ def _apply_guide_voice_rigs(project, manifest, entries):
     bound=[arr for arr in project['arrangements'] if not arr.get('editorOnly') and arr.get('writeGuideVoiceRig') and isinstance(arr.get('guideVoice'),dict)]
     if not bound:
         return
-    existing_path=manifest.get('rigs')
-    if isinstance(existing_path,str) and existing_path:
-        name=_path(existing_path)
-        try:
-            library=_decode_json(entries[name]) if name in entries else None
-        except (ValueError,UnicodeError):
-            library=None
-        if not isinstance(library,dict) or not isinstance(library.get('rigs'),list):
-            raise ProjectError('Existing rig library is not a bounded rigs array; cannot add the guide voice rig')
-        library=copy.deepcopy(library)
-    else:
-        name=_path('rigs/oce-guide-rigs.json')
-        library={'version':1,'rigs':[]}
+    name,library,had_existing=_load_rig_library(manifest,entries)
     existing_ids={rig.get('id') for rig in library['rigs'] if isinstance(rig,dict)}
     for arr in bound:
         rig_id=f"oce-guide-{arr['id']}"
@@ -1757,7 +1763,89 @@ def _apply_guide_voice_rigs(project, manifest, entries):
     if len(content)>MAX_RIG_LIBRARY:
         raise ProjectError('Rig library exceeds the eight MiB audition-context limit after adding the guide voice rig')
     entries[name]=content
-    manifest['rigs']=existing_path if isinstance(existing_path,str) and existing_path else 'rigs/oce-guide-rigs.json'
+    manifest['rigs']=manifest.get('rigs') if had_existing else DEFAULT_RIG_LIBRARY_PATH
+
+
+def _tone_rig_id(arr_id, tone_name):
+    slug=re.sub(r'[^a-z0-9]+','-',str(tone_name).lower()).strip('-') or 'tone'
+    return f"oce-tone-{arr_id}-{slug}"
+
+
+def _apply_tone_rigs(project, manifest, entries):
+    """SPECULATIVE (feedpak_rig.py): writes each guitar/bass GearList tone as
+    a portable rig (feedpak-spec S7.9) and binds tones.base_rig /
+    tones.changes[].rig to it, so a rig-aware reader plays OCE's tone
+    switches instead of falling back to tones.definitions or a single
+    default tone. A base/change already bound to a rig outside our own
+    oce-tone-<arrangement id>-<tone key> namespace is left alone - "parts
+    that already bind a rig aren't affected" (2026-11-28 reply on issue
+    #36) protects an externally- or manually-bound rig, not our own prior
+    output. Our own rigs ARE rebuilt/replaced on every save, in place (same
+    deterministic id), so block ids stay stable across rebuilds and any
+    tones.automation lane naming them keeps pointing at the same block
+    (feedpak-spec S6.9.2)."""
+    import feedpak_rig
+    targets=[arr for arr in project['arrangements']
+             if not arr.get('editorOnly') and arr.get('type') in ('guitar','bass')
+             and isinstance(arr.get('tones'),dict) and isinstance(arr['tones'].get('definitions'),dict) and arr['tones']['definitions']]
+    if not targets:
+        return
+    name,library,had_existing=_load_rig_library(manifest,entries)
+    by_id={rig.get('id'):i for i,rig in enumerate(library['rigs']) if isinstance(rig,dict)}
+    changed=False
+    for arr in targets:
+        tones=arr['tones']
+        changes=[c for c in tones.get('changes') or [] if isinstance(c,dict)]
+        # "Parts that already bind a rig aren't affected": a part counts as
+        # already bound - and is left alone wholesale, base and every change
+        # - if ANY existing base_rig/change.rig falls outside our own
+        # oce-tone-<arrangement id>-<tone key> namespace. Only once every
+        # existing reference is either absent or already ours do we rebuild.
+        base_name=tones.get('base')
+        foreign=bool(tones.get('base_rig')) and tones['base_rig']!=_tone_rig_id(arr['id'],base_name or '')
+        foreign=foreign or any(c.get('rig') and c['rig']!=_tone_rig_id(arr['id'],c.get('name') or '') for c in changes)
+        if foreign:
+            continue
+        definitions=tones['definitions']
+        instrument_hint='bass' if arr['type']=='bass' else None
+        resolved={}
+        def rig_for(tone_name):
+            if tone_name in resolved:
+                return resolved[tone_name]
+            dto=definitions.get(tone_name)
+            rig_id=None
+            if isinstance(dto,dict):
+                candidate=_tone_rig_id(arr['id'],tone_name)
+                rig=feedpak_rig.build_tone_rig(dto,candidate,instrument_hint=instrument_hint)
+                if rig is not None:
+                    if candidate in by_id:
+                        library['rigs'][by_id[candidate]]=rig
+                    else:
+                        by_id[candidate]=len(library['rigs'])
+                        library['rigs'].append(rig)
+                        if len(library['rigs'])>MAX_MEMBERS:
+                            raise ProjectError('Rig library exceeds the bounded rigs array limit')
+                    rig_id=candidate
+            resolved[tone_name]=rig_id
+            return rig_id
+        if base_name:
+            rig_id=rig_for(base_name)
+            if rig_id:
+                tones['base_rig']=rig_id
+                changed=True
+        for change in changes:
+            if change.get('name'):
+                rig_id=rig_for(change['name'])
+                if rig_id:
+                    change['rig']=rig_id
+                    changed=True
+    if not changed:
+        return
+    content=_json(library)
+    if len(content)>MAX_RIG_LIBRARY:
+        raise ProjectError('Rig library exceeds the eight MiB audition-context limit after adding tone rigs')
+    entries[name]=content
+    manifest['rigs']=manifest.get('rigs') if had_existing else DEFAULT_RIG_LIBRARY_PATH
 
 
 def save_feedpak(project,*,vocal_only=False):
@@ -1796,6 +1884,7 @@ def save_feedpak(project,*,vocal_only=False):
             raise ProjectError('Project embedded assets exceed the archive size limit')
         entries[name] = content
     _apply_guide_voice_rigs(project, manifest, entries)
+    _apply_tone_rigs(project, manifest, entries)
     if 'cover' in project:
         if project['cover'] is None:
             manifest.pop('cover',None)

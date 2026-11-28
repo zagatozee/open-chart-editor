@@ -42,6 +42,70 @@ class FeedPakToneKeyImportTests(unittest.TestCase):
         self.assertEqual(arranged['tones']['base'],'Dist')
 
 
+class TonesToRigsOnSaveTests(unittest.TestCase):
+    """SPECULATIVE (feedpak_rig.py, pack_io._apply_tone_rigs): one FeedPak
+    rig per GearList tone, bound through tones.base_rig/changes[].rig."""
+    def _song(self,kind='guitar',count=6):
+        song=project(kind,count)
+        song['arrangements'][0]['tones']={'base':'Crunch','changes':[{'time':1,'name':'Lead Drive'}],
+            'definitions':{'Crunch':{'GearList':{'Amp':{'Key':'Amp_AT120','KnobValues':{'Amp_AT120_Gain':60}}}},
+                           'Lead Drive':{'GearList':{'Amp':{'Key':'Amp_AT120','KnobValues':{'Amp_AT120_Gain':90}}}}}}
+        return song
+
+    def test_base_and_change_tones_each_get_their_own_rig(self):
+        with zipfile.ZipFile(io.BytesIO(p.save_feedpak(self._song()))) as z:
+            manifest=yaml.safe_load(z.read('manifest.yaml'))
+            rigs=json.loads(z.read(manifest['rigs']))
+            arr=json.loads(z.read(manifest['arrangements'][0]['file']))
+        self.assertEqual({r['id'] for r in rigs['rigs']},{'oce-tone-lead-crunch','oce-tone-lead-lead-drive'})
+        self.assertEqual(arr['tones']['base_rig'],'oce-tone-lead-crunch')
+        self.assertEqual(arr['tones']['changes'][0]['rig'],'oce-tone-lead-lead-drive')
+        self.assertIn('definitions',arr['tones'])
+
+    def test_rebuild_replaces_the_same_id_in_place(self):
+        song=self._song()
+        with zipfile.ZipFile(io.BytesIO(p.save_feedpak(song))) as z:
+            first=json.loads(z.read('rigs/oce-guide-rigs.json'))
+        song['arrangements'][0]['tones']['definitions']['Crunch']['GearList']['Amp']['KnobValues']['Amp_AT120_Gain']=99
+        with zipfile.ZipFile(io.BytesIO(p.save_feedpak(song))) as z:
+            second=json.loads(z.read('rigs/oce-guide-rigs.json'))
+        self.assertEqual(len(first['rigs']),len(second['rigs']))
+        self.assertEqual({r['id'] for r in first['rigs']},{r['id'] for r in second['rigs']})
+        crunch=next(r for r in second['rigs'] if r['id']=='oce-tone-lead-crunch')
+        self.assertNotEqual(crunch['blocks'][0]['params']['gain'],
+                             next(r for r in first['rigs'] if r['id']=='oce-tone-lead-crunch')['blocks'][0]['params']['gain'])
+
+    def test_externally_bound_rig_is_left_alone(self):
+        song=self._song()
+        song['arrangements'][0]['tones']['base_rig']='external-rig'
+        data=p.save_feedpak(song)
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            self.assertFalse(any('rigs' in n for n in z.namelist()))
+            manifest=yaml.safe_load(z.read('manifest.yaml'))
+            arr=json.loads(z.read(manifest['arrangements'][0]['file']))
+        self.assertEqual(arr['tones']['base_rig'],'external-rig')
+
+    def test_shares_the_rig_library_with_guide_voice_rigs(self):
+        song=self._song()
+        keys=project('keys',6)['arrangements'][0];keys['id']='keys';keys['notes'][0]['pitch']=64
+        keys['writeGuideVoiceRig']=True;keys['guideVoice']={'version':1,'family':'strings','program':42}
+        song['arrangements'].append(keys)
+        with zipfile.ZipFile(io.BytesIO(p.save_feedpak(song))) as z:
+            manifest=yaml.safe_load(z.read('manifest.yaml'))
+            self.assertEqual(manifest['rigs'],'rigs/oce-guide-rigs.json')
+            rigs=json.loads(z.read(manifest['rigs']))
+        ids={r['id'] for r in rigs['rigs']}
+        self.assertIn('oce-guide-keys',ids)
+        self.assertIn('oce-tone-lead-crunch',ids)
+
+    def test_keys_and_drums_are_not_given_tone_rigs(self):
+        song=self._song('keys',6)
+        song['arrangements'][0]['notes'][0]['pitch']=64
+        data=p.save_feedpak(song)
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            self.assertFalse(any('rigs' in n for n in z.namelist()))
+
+
 def original_png(width=16,height=16,color=(17,101,199)):
     def chunk(kind,payload):
         return struct.pack('>I',len(payload))+kind+payload+struct.pack('>I',zlib.crc32(kind+payload)&0xffffffff)
