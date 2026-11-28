@@ -1848,6 +1848,65 @@ def _apply_tone_rigs(project, manifest, entries):
     manifest['rigs']=manifest.get('rigs') if had_existing else DEFAULT_RIG_LIBRARY_PATH
 
 
+def _exported_automation_lanes(arr_id, source_automation, definitions, rigs_by_id):
+    """SPECULATIVE (issue #34): transforms OCE's own authored lane shape
+    (arr.tones.automation: {id,toneName,block,param|field,
+    points:[{time,value,curve}]}) into feedpak-spec S6.9.2 lanes
+    ({rig,block,param|field,points:[{t,v,curve}]}), on a COPY - this never
+    mutates the live, editable arr.tones.automation the editor keeps. A lane
+    is dropped, not written, when its tone has no rig in `rigs_by_id`
+    (foreign-bound, or the tone had no usable gear - see _apply_tone_rigs),
+    when its block no longer exists in that rig, or (for a `param` lane)
+    when the knob it names doesn't fold onto that block's own exported
+    params (feedpak_rig.resolve_control_key) - "a lane may only name a rig
+    and block that exist, with the param in the block's params" (S6.9.2).
+    `beat` is derived by the caller, the same way as tones.changes[].beat."""
+    import feedpak_rig
+    out=[]
+    for lane in source_automation or []:
+        if not isinstance(lane,dict) or not isinstance(lane.get('points'),list) or not lane['points']:
+            continue
+        if bool(lane.get('param')) == bool(lane.get('field')):
+            continue  # exactly one of param/field, never neither or both (feedpak-spec S6.9.2)
+        tone_name,block=lane.get('toneName'),lane.get('block')
+        rig=rigs_by_id.get(_tone_rig_id(arr_id,tone_name)) if tone_name else None
+        if not rig or not block:
+            continue
+        target=next((b for b in rig.get('blocks') or [] if isinstance(b,dict) and b.get('id')==str(block).lower()),None)
+        if not target:
+            continue
+        field=lane.get('field')
+        if field:
+            if field not in ('mix','bypassed'):
+                continue
+            out_key,out_value='field',field
+        else:
+            dto=definitions.get(tone_name) or {}
+            gear=feedpak_rig._ci_get(dto,'GearList') or {}
+            item=feedpak_rig._ci_get(gear,block) or {}
+            gear_key=feedpak_rig._ci_get(item,'Key','PedalKey')
+            control_key=feedpak_rig.resolve_control_key(gear_key,block,lane.get('param')) if gear_key else None
+            if not control_key or control_key not in (target.get('params') or {}):
+                continue
+            out_key,out_value='param',control_key
+        points=[]
+        for point in lane['points']:
+            if not isinstance(point,dict) or not isinstance(point.get('time'),(int,float)) or isinstance(point.get('time'),bool) or not math.isfinite(point['time']):
+                continue
+            value=point.get('value')
+            if not isinstance(value,(int,float,str,bool)):
+                continue
+            if isinstance(value,float) and not math.isfinite(value):
+                continue
+            entry={'t':point['time'],'v':value}
+            if point.get('curve')=='linear':
+                entry['curve']='linear'
+            points.append(entry)
+        if points:
+            out.append({'rig':rig['id'],'block':target['id'],out_key:out_value,'points':points})
+    return out
+
+
 def save_feedpak(project,*,vocal_only=False):
     validate_project(project)
     # Hidden arrangements stay in the project but not in the playable pack: they are
@@ -1885,6 +1944,16 @@ def save_feedpak(project,*,vocal_only=False):
         entries[name] = content
     _apply_guide_voice_rigs(project, manifest, entries)
     _apply_tone_rigs(project, manifest, entries)
+    # SPECULATIVE (issue #34): loaded once, after the rig library above is final,
+    # so every arrangement's tones.automation (below) resolves against the same
+    # rebuilt rigs/blocks that _apply_tone_rigs just wrote.
+    rigs_by_id={}
+    rigs_path=manifest.get('rigs')
+    if isinstance(rigs_path,str) and rigs_path:
+        try:
+            rigs_by_id={rig.get('id'):rig for rig in _decode_json(entries[_path(rigs_path)]).get('rigs') or [] if isinstance(rig,dict)}
+        except (ValueError,UnicodeError,KeyError):
+            pass
     if 'cover' in project:
         if project['cover'] is None:
             manifest.pop('cover',None)
@@ -2101,6 +2170,16 @@ def save_feedpak(project,*,vocal_only=False):
                         else:change['beat']=beat
                 changes.append(change)
             tones['changes'] = changes
+            source_automation=tones.get('automation')
+            exported_automation=_exported_automation_lanes(arr['id'],source_automation,tones.get('definitions') or {},rigs_by_id)
+            for lane in exported_automation:
+                for point in lane['points']:
+                    beat=_grid_index(project.get('beats',[]),point['t']) if not own_tempos else None
+                    if beat is not None:point['beat']=beat
+            if exported_automation:
+                tones['automation']=exported_automation
+            else:
+                tones.pop('automation',None)
             if isinstance(tones.get('definitions'),dict):
                 # An empty definitions dict (the normal in-editor default for a part with no
                 # tone library yet) should not fabricate an empty "definitions": [] on a part

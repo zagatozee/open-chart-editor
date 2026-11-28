@@ -106,6 +106,58 @@ class TonesToRigsOnSaveTests(unittest.TestCase):
             self.assertFalse(any('rigs' in n for n in z.namelist()))
 
 
+class ToneAutomationExportTests(unittest.TestCase):
+    """SPECULATIVE (issue #34): arr.tones.automation (OCE's own authored
+    lane shape) maps onto feedpak-spec S6.9.2 lanes at export, on a copy -
+    the live, editable project is never mutated by this."""
+    def _song(self,automation):
+        song=project()
+        song['beats']=[{'time':i*0.5,'measure':1 if i%4==0 else -1} for i in range(20)]
+        song['arrangements'][0]['tones']={'base':'Crunch','changes':[],
+            'definitions':{'Crunch':{'GearList':{'Amp':{'Key':'Amp_AT120','KnobValues':{'Amp_AT120_Gain':60}}}}},
+            'automation':automation}
+        return song
+
+    def _export(self,song):
+        with zipfile.ZipFile(io.BytesIO(p.save_feedpak(song))) as z:
+            manifest=yaml.safe_load(z.read('manifest.yaml'))
+            return json.loads(z.read(manifest['arrangements'][0]['file']))['tones']
+
+    def test_param_lane_folds_the_oce_knob_key_onto_the_exported_control(self):
+        song=self._song([{'id':'a1','toneName':'Crunch','block':'Amp','param':'Amp_AT120_Gain',
+                           'points':[{'time':1,'value':0.2,'curve':'linear'},{'time':2,'value':0.9}]}])
+        tones=self._export(song)
+        self.assertEqual(tones['automation'],[{'rig':'oce-tone-lead-crunch','block':'amp','param':'gain',
+            'points':[{'t':1,'v':0.2,'curve':'linear','beat':2.0},{'t':2,'v':0.9,'beat':4.0}]}])
+        self.assertEqual(song['arrangements'][0]['tones']['automation'][0]['toneName'],'Crunch','live project kept the authored shape')
+
+    def test_field_lane_carries_boolean_points(self):
+        song=self._song([{'id':'a1','toneName':'Crunch','block':'Amp','field':'bypassed',
+                           'points':[{'time':0,'value':False},{'time':1,'value':True}]}])
+        tones=self._export(song)
+        self.assertEqual([pt['v'] for pt in tones['automation'][0]['points']],[False,True])
+
+    def test_unknown_param_and_unknown_block_are_dropped(self):
+        song=self._song([{'id':'bad-param','toneName':'Crunch','block':'Amp','param':'NotAKnob','points':[{'time':0,'value':.5}]},
+                          {'id':'bad-block','toneName':'Crunch','block':'Cabinet','param':'whatever','points':[{'time':0,'value':.5}]}])
+        tones=self._export(song)
+        self.assertNotIn('automation',tones)
+
+    def test_lane_naming_a_foreign_bound_tone_is_dropped(self):
+        song=self._song([{'id':'a1','toneName':'Crunch','block':'Amp','param':'Amp_AT120_Gain','points':[{'time':0,'value':.5}]}])
+        song['arrangements'][0]['tones']['base_rig']='external-rig'
+        tones=self._export(song)
+        self.assertNotIn('automation',tones)
+
+    def test_bad_or_malformed_lanes_are_silently_dropped_not_fatal(self):
+        song=self._song([{'id':'no-points','toneName':'Crunch','block':'Amp','param':'Amp_AT120_Gain','points':[]},
+                          {'id':'both','toneName':'Crunch','block':'Amp','param':'Amp_AT120_Gain','field':'mix','points':[{'time':0,'value':.5}]},
+                          {'id':'bad-field','toneName':'Crunch','block':'Amp','field':'notarealfield','points':[{'time':0,'value':.5}]},
+                          {'id':'missing-tone','toneName':'Nope','block':'Amp','param':'Amp_AT120_Gain','points':[{'time':0,'value':.5}]}])
+        tones=self._export(song)
+        self.assertNotIn('automation',tones)
+
+
 def original_png(width=16,height=16,color=(17,101,199)):
     def chunk(kind,payload):
         return struct.pack('>I',len(payload))+kind+payload+struct.pack('>I',zlib.crc32(kind+payload)&0xffffffff)

@@ -72,3 +72,19 @@ test('importing long backing audio extends the editable beat grid and blank shor
 test('loading a source never silently lengthens its declared song duration',()=>{const p=makeProject();p.duration=12;p.arrangements[0].notes=[makeNote(p.arrangements[0],11,0,3,4)];assert.equal(normalizeProject(p).duration,12);assert.ok(validate(normalizeProject(p)).some(issue=>issue.severity==='warning')||normalizeProject(p).arrangements[0].notes[0].sustain===4);});
 
 test('complete project build settings retain user options and initialize imported native volume',()=>{const p=makeProject();p.importedBuildOptions={volume:-9,previewStart:0};assert.deepEqual(normalizeProject(p).cdlcBuildOptions,p.importedBuildOptions);p.cdlcBuildOptions={volume:-11.5,author:'Own author'};assert.deepEqual(normalizeProject(p).cdlcBuildOptions,p.cdlcBuildOptions);p.cdlcBuildOptions=[];assert.throws(()=>normalizeProject(p),/build settings/)});
+
+test('SPECULATIVE (issue #34): tempo edits retime tone automation points alongside tone changes',()=>{
+ const p=makeProject(),a=p.arrangements[0];
+ a.tones.changes=[{time:1,name:'Clean'}];
+ a.tones.automation=[{id:'auto1',toneName:'Clean',block:'prepedal1',param:'position',points:[{time:2,value:0},{time:1,value:1}]}];
+ setTempo(p,60,{moveNotes:true});
+ assert.deepEqual(a.tones.automation[0].points.map(pt=>pt.time),[2,4]);
+});
+test('SPECULATIVE (issue #34): a lane naming a removed tone is dropped on normalize, a lane for a surviving tone is kept',()=>{
+ const p=makeProject(),a=p.arrangements[0];
+ a.tones={base:'Clean',changes:[],definitions:{Clean:{Key:'Clean'}},
+  automation:[{id:'auto1',toneName:'Clean',block:'amp',param:'gain',points:[{time:0,value:.5}]},
+              {id:'auto2',toneName:'Gone',block:'amp',param:'gain',points:[{time:0,value:.5}]}]};
+ const normalized=normalizeProject(p).arrangements[0].tones.automation;
+ assert.deepEqual(normalized.map(lane=>lane.id),['auto1']);
+});

@@ -20,7 +20,7 @@ export function makeArrangement(type = 'guitar', count = null, {instrument=type}
   // with no tone definitions so their Tones view has nothing to show until the author adds one.
   const guitarStyle=['guitar','bass'].includes(type);
   return {id:uid(),name:({guitar:'Lead',bass:'Bass',keys:'Piano',drums:'Drums'})[instrument] || instrument,type,instrument,role:type==='bass'?'bass':type==='guitar'?'lead':type,stringCount:count,
-    basePitches:pitches(type,count),tuning:Array(count).fill(0),capo:0,centOffset:0,notes:[],chords:[],chord_templates:[],anchors:[],handshapes:[],phrases:[],toneChanges:[],tones:{base:'Clean',changes:[],definitions:guitarStyle?{Clean:createTone('Clean')}:{}}};
+    basePitches:pitches(type,count),tuning:Array(count).fill(0),capo:0,centOffset:0,notes:[],chords:[],chord_templates:[],anchors:[],handshapes:[],phrases:[],toneChanges:[],tones:{base:'Clean',changes:[],definitions:guitarStyle?{Clean:createTone('Clean')}:{},automation:[]}};
 }
 export function makeProject() {
   return {version:1,title:'Untitled',artist:'Local author',album:'',duration:60,
@@ -52,7 +52,7 @@ export function normalizeProject(raw) {
     a.basePitches ||= pitches(a.type,a.stringCount); a.tuning ||= Array(a.stringCount).fill(0);
     for(const key of ['notes','chords','chord_templates','anchors','handshapes','phrases','toneChanges']) a[key] ||= [];
     for(const content of [a,...a.difficulties||[]]){const ids=new Set();for(const n of [...content.notes||[],...(content.chords||[]).flatMap(c=>c.notes||[])]){if(!n.id||ids.has(n.id))n.id=uid();ids.add(n.id);n.techniques ||= {};n.sustain ??= 0;}}
-    a.tones ||= {base:'Clean',changes:[],definitions:{}};a.tones.changes ||= [];a.tones.definitions ||= {};
+    a.tones ||= {base:'Clean',changes:[],definitions:{}};a.tones.changes ||= [];a.tones.definitions ||= {};a.tones.automation ||= [];
     // A legacy combined clip can leave its source default as the base even
     // though an explicit switch at zero is the tone heard for the whole song.
     const firstTone=a.tones.changes[0];
@@ -78,6 +78,11 @@ export function normalizeProject(raw) {
         for(const [label] of candidates)delete definitions[label];
       }
     }
+    // SPECULATIVE (issue #34): a lane whose tone no longer exists (the tone
+    // was removed, or came from a source with no matching definition) names
+    // nothing playable; drop it rather than carry a dangling reference.
+    if(Array.isArray(a.tones.automation))
+      a.tones.automation=a.tones.automation.filter(lane=>lane&&Object.hasOwn(definitions||{},lane.toneName)&&Array.isArray(lane.points));
   }
   if(!Number.isFinite(p.duration)||p.duration<0){p.duration=p.beats.at(-1).time;for(const a of p.arrangements)for(const n of [...a.notes,...a.chords.flatMap(c=>c.notes||[])])p.duration=Math.max(p.duration,n.time+(n.sustain||0));}
   if(p.vocals!==undefined){if(!Array.isArray(p.vocals))throw Error('Vocals must be an array');const ids=new Set();for(const row of p.vocals){if(!row||typeof row!=='object'||Array.isArray(row))throw Error('Each vocal syllable must be an object');if(typeof row.id!=='string'||!row.id||ids.has(row.id))row.id=uid();ids.add(row.id);row.length??=0;}}
@@ -118,6 +123,7 @@ export function applyGrid(project,next,moveNotes=false){
     retimeContent(a);for(const level of a.difficulties||[])retimeContent(level);
     for(const collection of ['phrases','toneChanges'])for(const item of a[collection]||[])item.time=remap(item.time);
     for(const t of a.tones?.changes||[])t.time=remap(t.time);
+    for(const lane of a.tones?.automation||[]){for(const point of lane.points||[])point.time=remap(point.time);lane.points.sort((x,y)=>x.time-y.time);}
   }
   if(moveNotes){for(const s of project.sections)s.start_time=remap(s.start_time);for(const vocal of project.vocals||[]){const end=remap(vocal.time+(vocal.length||0));vocal.time=remap(vocal.time);vocal.length=end-vocal.time;}}
   project.beats=clone(next);project.duration=Math.max(project.duration,next.at(-1).time);
@@ -154,6 +160,7 @@ export function shiftTimeline(project,offset){
   for(const a of project.arrangements){
    for(const collection of ['phrases','toneChanges'])if(a[collection])a[collection]=markers(a[collection]);
    if(a.tones?.changes)a.tones.changes=markers(a.tones.changes);
+   for(const lane of a.tones?.automation||[])if(lane.points)lane.points=markers(lane.points);
   }
   if(project.sections)project.sections=markers(project.sections,'start_time');
   for(const v of project.vocals||[])v.time=move(v.time);

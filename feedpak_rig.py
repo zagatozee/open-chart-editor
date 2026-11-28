@@ -290,3 +290,23 @@ def build_tone_rig(tone_dto, rig_id, *, instrument_hint=None):
     if instrument_hint:
         rig['instrument'] = instrument_hint
     return rig
+
+
+def resolve_control_key(gear_key, slot, knob_key):
+    """The exported block's own `params` key for one GearList knob
+    (SPECULATIVE, issue #34): a tones.automation lane authored against an
+    OCE knob (e.g. `Amp_AT120_Gain`) must address the SAME folded control
+    name `_block_for` would have written for that knob (e.g. `gain`), not
+    the raw OCE key - this re-runs the identical catalog lookup + fold
+    `_block_for` uses, so the two can never silently drift apart. Returns
+    None when the knob is unknown, or is the block's `mix` field (not a
+    `params` entry at all)."""
+    meta = (_CATALOG.get(gear_key) or {}).get('knobs', {}).get(knob_key)
+    if not meta:
+        return None
+    label = meta.get('label') or knob_key
+    if _slug(label) == 'mix':
+        return None
+    role, _, _, _, _ = _gear_vocab(gear_key, slot)
+    control_key, _ = _fold_knob(label, role, meta.get('unit'))
+    return control_key
