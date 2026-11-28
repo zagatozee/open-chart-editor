@@ -919,7 +919,7 @@ def _arrangement(raw, entry, index, drums=False):
         arr['guideVoice']=copy.deepcopy(raw['oceGuideVoice'])
     if raw.get('phrases'):
         arr['phrases'] = [{'id':f'p{i}','name':p.get('name',f'Phrase {i+1}'),'time':p.get('start_time',0)} for i,p in enumerate(raw['phrases'])]
-    tones = copy.deepcopy(entry.get('tones',raw.get('tones')))
+    tones = copy.deepcopy(entry.get('tones') or raw.get('tones'))
     if isinstance(tones,dict):
         tones['changes'] = [{**c,'time':c.get('t',0)} for c in tones.get('changes',[])]
         if isinstance(tones.get('definitions'),list):

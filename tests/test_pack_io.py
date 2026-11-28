@@ -34,6 +34,13 @@ class FeedPakToneKeyImportTests(unittest.TestCase):
         self.assertEqual(set(arranged['tones']['definitions']),{'Dist','Solo'})
         self.assertEqual(arranged['tones']['definitions']['Solo']['GearList']['Amp']['Key'],'Amp_B')
 
+    def test_empty_manifest_tones_entry_falls_back_to_arrangement_tones(self):
+        """An empty tones:{} manifest entry binds nothing (feedpak spec S5.2);
+        the arrangement JSON's own tones still apply and must not be dropped."""
+        source={'tones':{'base':'Dist','changes':[],'definitions':{'Dist':{'GearList':{'Amp':{'Key':'Amp_A'}}}}}}
+        arranged=p._arrangement(source,{'id':'lead','name':'Lead','type':'guitar','tuning':[0]*6,'tones':{}},0)
+        self.assertEqual(arranged['tones']['base'],'Dist')
+
 
 def original_png(width=16,height=16,color=(17,101,199)):
     def chunk(kind,payload):
