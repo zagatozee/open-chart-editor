@@ -161,6 +161,21 @@ def source_audio(project, supplied=None):
     return PurePosixPath(path).name, _asset_bytes(value,'Original source audio')
 
 
+def owned_preview_audio(project):
+    """The project's own preview-mix stem, if one was loaded (e.g. an R+
+    folder's preview.wem) - None rather than raising, since callers treat
+    "no owned preview" as just another reason to build one instead."""
+    pack = project.get('_pack', {})
+    stem = next((s for s in pack.get('manifest', {}).get('stems', []) if s.get('id')=='preview'),None)
+    if stem is None:
+        return None
+    path = _safe_path(stem.get('file'))
+    value = pack.get('entries', {}).get(path)
+    if value is None:
+        return None
+    return PurePosixPath(path).name, _asset_bytes(value,'Original preview audio')
+
+
 def _pcm_wav(data):
     try:
         with wave.open(io.BytesIO(data),'rb') as audio:

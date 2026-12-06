@@ -604,6 +604,10 @@ def setup(app, context=None):
                         encoded=await asyncio.to_thread(rplus_wem.encode_pair,source,preview=preview_wem is None)
                         full_wem=encoded[0]
                         if preview_wem is None:preview_wem=encoded[1]
+            if preview_wem is None:
+                owned_preview=export_targets.owned_preview_audio(project)
+                if owned_preview is not None and owned_preview[0].lower().endswith('.wem'):
+                    preview_wem=owned_preview[1]
             if preview_wem is None:preview_wem=full_wem
             tree,report=await asyncio.to_thread(export_targets.rplus_local_folder,project,
                                                  full_wem=full_wem,

@@ -137,9 +137,10 @@ class ReadTests(unittest.TestCase):
             'vocals.xml': LYRICS,
             'tone_t1.json': b'{"toneId": "t1"}', 'album-art.jpg': b'\xff\xd8 not really a jpeg',
             'full.wem': b'RIFF\x00\x00\x00\x00WAVEfmt \x10\x00\x00\x00\xff\xff' + b'\x00' * 32,
+            'preview.wem': b'RIFF\x00\x00\x00\x00WAVEfmt \x10\x00\x00\x00\xff\xff' + b'\x00' * 16,
             'manifest.json': json.dumps({'schema': 1, 'path_base': 'manifest_directory', 'songs': [{
                 'id': SONG, 'title': 'Test Song', 'artist': 'Nobody', 'album': 'Demo', 'year': 2024,
-                'art': 'album-art.jpg', 'full_wem': 'full.wem', 'lyrics': 'vocals.xml',
+                'art': 'album-art.jpg', 'full_wem': 'full.wem', 'preview_wem': 'preview.wem', 'lyrics': 'vocals.xml',
                 'arrangements': [
                     {'id': LEAD, 'role': 'Lead', 'chart': 'lead-0.xml', 'revision': 1},
                     {'id': STRUM, 'role': 'Lead', 'chart': 'lead-1.xml', 'revision': 1},
@@ -152,7 +153,9 @@ class ReadTests(unittest.TestCase):
         names = sorted(a['name'] for a in project['arrangements'])
         self.assertEqual(names, ['Lead', 'Lead 2', 'Rhythm'])
         self.assertEqual([v['text'] for v in project['vocals']], ['Hel-', 'lo'])
-        self.assertEqual(project['_pack']['manifest']['stems'][0]['file'], 'full.wem')
+        stems = {s['id']: s['file'] for s in project['_pack']['manifest']['stems']}
+        self.assertEqual(stems['full'], 'full.wem')
+        self.assertEqual(stems['preview'], 'preview.wem')
 
     def test_offline_library_manifest_with_malformed_arrangements_raises(self):
         entries = {'manifest.json': json.dumps({'schema': 1, 'path_base': 'manifest_directory',
