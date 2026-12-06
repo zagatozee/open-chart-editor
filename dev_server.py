@@ -7,6 +7,13 @@ from fastapi.staticfiles import StaticFiles
 
 ROOT = Path(__file__).resolve().parent
 app = FastAPI(title="Local Open Chart Editor")
+
+@app.middleware("http")
+async def disable_local_browser_cache(request, call_next):
+    response = await call_next(request)
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
 spec = importlib.util.spec_from_file_location("oce_local_routes", ROOT / "routes.py")
 routes = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(routes)

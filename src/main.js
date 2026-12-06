@@ -2228,7 +2228,7 @@ let history=new History(demoProject()),arrangementId=history.project.arrangement
   'arrangement-info':()=>{inspectorVisible=true;inspector='settings';applyLayout();renderInspector();draw();$('arr-name')?.focus({preventScroll:true});},
   new:async()=>{const request=++openGeneration;if(await dialog('New project','<p>Create a blank project? Save any edits first.</p>','Create')&&request===openGeneration)switchProject(makeProject());},
   welcome:()=>recentDialog(true),'open-recent':()=>recentDialog(),
-  demo:async()=>{const request=++openGeneration;if(await confirmReplace()&&request===openGeneration)switchProject(demoProject());},open:()=>openProjectDialog(),'open-folder':()=>$('open-folder').click(),'import-chart':()=>$('import-file').click(),'import-lyrics':()=>$('lyrics-file').click(),audio:()=>$('audio-file').click(),save:()=>saveAs(true),saveas:()=>saveAs(),
+  demo:async()=>{const request=++openGeneration;if(await confirmReplace()&&request===openGeneration)switchProject(demoProject());},open:()=>openProjectDialog(),'open-folder':()=>{folderBrowserVisible=true;applyLayout();persistPreferences();draw();folderBrowser.loadRoots().then(renderFolderBrowser);},'import-chart':()=>$('import-file').click(),'import-lyrics':()=>$('lyrics-file').click(),audio:()=>$('audio-file').click(),save:()=>saveAs(true),saveas:()=>saveAs(),
   undo:()=>navigateHistory(()=>history.undo()),redo:()=>navigateHistory(()=>history.redo()),'history-checkpoint':()=>{history.setCheckpoint();renderBottom();status('History checkpoint set');},'history-return':()=>navigateHistory(()=>history.returnToCheckpoint()),
   tab:()=>{stopMidi();view='tab';render();},tempo:()=>{stopMidi();view='tempo';render();},tones:()=>{stopMidi();view='tones';render();},spectrum:()=>{stopMidi();view='spectrum';if(bottomVisible){bottomVisible=false;applyLayout();persistPreferences();}render();autoAnalyzeSpectrum();},'spectrum-analyze':()=>analyzeSpectrumAudio(),'spectrum-split-stems':()=>splitStemsAction(),
   vocals:()=>{stopMidi();view='vocals';render();},
@@ -2495,6 +2495,17 @@ let history=new History(demoProject()),arrangementId=history.project.arrangement
   const kind=y<handshapeY?'chord':y<handshapeY+20?'fingerprint':'arpeggio',time=quantize(timeOf(x));
   change('Drag chord from library',p=>{const result=insertChordZone(arrangement(),p.beats,source.index,time,{...chordZoneOptions,fingerprintOnly:kind!=='chord'});selectedZoneIndex=arrangement().handshapes.indexOf(result.zone);if(kind==='arpeggio')setChordZoneStyle(arrangement(),selectedZoneIndex,{kind:'arpeggio',hideName:false});selection=new Set(result.notes.map(n=>n.id));selectedChordTemplate=source.index;cursor=time;p.duration=Math.max(p.duration,result.zone.end_time);});
  }));
+ on(root.querySelector('[data-action="open-folder"]'),'click',e=>{
+  e.stopPropagation();
+  root.querySelectorAll('details[open]').forEach(d=>d.open=false);
+  folderBrowserVisible=true;applyLayout();persistPreferences();draw();
+  folderBrowser.loadRoots().then(renderFolderBrowser).catch(error=>status(`Could not load working folders: ${error.message}`,true));
+ });
+ on(root.querySelector('.ws-menu'),'click',e=>{
+  const summary=e.target.closest('summary');if(!summary)return;
+  const selected=summary.parentElement;
+  root.querySelectorAll('.ws-menu details[open]').forEach(menu=>{if(menu!==selected)menu.open=false;});
+ });
  on(root,'click',safe(async e=>{
   const mixerMute=e.target.closest('[data-mixer-mute]');if(mixerMute){const bus=mixerMute.dataset.mixerMute;audio.setMute(bus);renderMixer();root.querySelector(`[data-mixer-mute="${bus}"]`)?.focus();return;}
   const mixerSolo=e.target.closest('[data-mixer-solo]');if(mixerSolo){const bus=mixerSolo.dataset.mixerSolo;audio.setSolo(bus);renderMixer();root.querySelector(`[data-mixer-solo="${bus}"]`)?.focus();return;}

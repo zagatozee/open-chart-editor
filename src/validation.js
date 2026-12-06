@@ -118,7 +118,9 @@ export function findChartIssues(project, options = {}) {
     if (isFretted && (!Number.isInteger(count) || count < 1)) emit('strings.invalid', 'String count must be a positive integer.', {path: `${basePath}.stringCount`});
     checkSignatures(a.time_signatures ?? a.timeSignatures, `${basePath}.time_signatures`);
 
-    for (const [index, template] of templates.entries()) {
+    // Chord templates describe fretted hand shapes. Keys can use chord events
+    // to group simultaneous pitches, but their MIDI notes have no fret layout.
+    for (const [index, template] of (isFretted ? templates : []).entries()) {
       const path = `${basePath}.chord_templates[${index}]`;
       if (!ownObject(template)) { emit('template.invalid', 'Chord template must be an object.', {path}); continue; }
       const frets = list(template.frets), fingers = list(template.fingers);
@@ -203,17 +205,17 @@ export function findChartIssues(project, options = {}) {
       for (const [index, note] of list(notes).entries()) checkNote(note, `${path}.notes[${index}]`);
       for (const [index, chord] of list(chords).entries()) {
         const location = `${path}.chords[${index}]`, time = checkTime(chord, location), ref = chordId(chord);
-        if (!Number.isInteger(ref) || ref < 0 || ref >= templates.length) emit('chord.template', 'Chord refers to a missing template.', {item: chord, path: location});
+        if (isFretted && (!Number.isInteger(ref) || ref < 0 || ref >= templates.length)) emit('chord.template', 'Chord refers to a missing template.', {item: chord, path: location});
         const lanes = new Set();
         const members = list(chord?.notes);
         const realized = members.length ? members : list(templates[ref]?.frets).flatMap((fret, lane) => fret >= 0 ? [{time, string: lane, fret, sustain: sustainOf(chord)}] : []);
         for (const [memberIndex, note] of realized.entries()) {
           checkNote(note, `${location}.notes[${memberIndex}]`, time);
           const lane = stringOf(note);
-          if (lanes.has(lane)) emit('chord.stringConflict', 'Chord has more than one note on the same string.', {item: note, path: location, time});
-          lanes.add(lane);
+          if (isFretted && lanes.has(lane)) emit('chord.stringConflict', 'Chord has more than one note on the same string.', {item: note, path: location, time});
+          if (isFretted) lanes.add(lane);
           if (finite(timeOf(note)) && finite(time) && Math.abs(timeOf(note) - time) > epsilon) emit('chord.memberTime', 'Chord member starts at a different time from its chord.', {item: note, path: location});
-          if (Number.isInteger(ref) && templates[ref]?.frets?.[lane] !== undefined && templates[ref].frets[lane] !== fretOf(note)) emit('chord.fretMismatch', 'Chord member fret differs from the referenced template.', {item: note, path: location, time});
+          if (isFretted && Number.isInteger(ref) && templates[ref]?.frets?.[lane] !== undefined && templates[ref].frets[lane] !== fretOf(note)) emit('chord.fretMismatch', 'Chord member fret differs from the referenced template.', {item: note, path: location, time});
         }
       }
       const byLane = new Map();
