@@ -71,7 +71,32 @@ def _nearest_grid_time(beats, time):
     return min(candidates, key=lambda candidate: (abs(candidate - time), -candidate))
 
 
-def _snap_chart_to_grid(root):
+def _next_grid_time(beats, time):
+    """Return the first native grid point strictly after `time`."""
+    candidates = set()
+    for lo, hi in zip(beats, beats[1:]):
+        if hi <= lo:
+            continue
+        candidates.update((lo, hi))
+        candidates.update(lo + fraction * (hi - lo) for fraction in _BEAT_FRACTIONS)
+    return min((point for point in candidates if point > time + 1e-9), default=time)
+
+
+def _handshape_chord_matches(root):
+    """Snapshot which chord instances each half-open handShape contains."""
+    chords = root.findall('./levels/level/chords/chord')
+    original_times = {chord: float(chord.get('time', 0)) for chord in chords}
+    matches = {}
+    for shape in root.findall('./levels/level/handShapes/handShape'):
+        start, end = float(shape.get('startTime', 0)), float(shape.get('endTime', 0))
+        chord_id = shape.get('chordId')
+        matches[shape] = [chord for chord in chords
+                          if chord.get('chordId') == chord_id
+                          and start <= original_times[chord] < end]
+    return matches
+
+
+def _snap_chart_to_grid(root, *, handshape_chords=None):
     """Snap every note/chord onset, sustain-derived end time and tone-change start
     time to the nearest native beat-grid position (see _nearest_grid_time). Returns
     an audit list of every adjustment actually made. Never produces a negative
@@ -80,6 +105,8 @@ def _snap_chart_to_grid(root):
     already treats that case (see rplus_resources/README.md)."""
     beats = sorted(float(b.get('time', 0)) for b in root.findall('./ebeats/ebeat'))
     audit = []
+    chords = root.findall('./levels/level/chords/chord')
+    shape_matches = handshape_chords if handshape_chords is not None else _handshape_chord_matches(root)
 
     def record(kind, old_time, new_time, old_sustain=None, new_sustain=None):
         if abs(new_time - old_time) < 1e-9 and (old_sustain is None or abs(new_sustain - old_sustain) < 1e-9):
@@ -115,7 +142,7 @@ def _snap_chart_to_grid(root):
         note.set('time', f'{new_time:.6f}')
         if sustain > 0:
             note.set('sustain', f'{new_sustain:.6f}')
-    for chord in root.findall('./levels/level/chords/chord'):
+    for chord in chords:
         time = float(chord.get('time', 0))
         new_time = _nearest_grid_time(beats, time)
         record('chord', time, new_time)
@@ -137,6 +164,59 @@ def _snap_chart_to_grid(root):
         new_time = _nearest_grid_time(beats, time)
         record('toneIteration', time, new_time)
         iteration.set('startTime', f'{new_time:.3f}')
+    for shape, associated in shape_matches.items():
+        old_start = float(shape.get('startTime', 0))
+        old_end = float(shape.get('endTime', 0))
+        new_start = _nearest_grid_time(beats, old_start)
+        new_end = _nearest_grid_time(beats, old_end)
+        chord_times = [float(chord.get('time', 0)) for chord in associated]
+        if chord_times:
+            new_start = min(new_start, min(chord_times))
+            last_chord = max(chord_times)
+            if new_end <= last_chord:
+                new_end = _next_grid_time(beats, last_chord)
+                if new_end <= last_chord:
+                    new_end = last_chord + 0.001
+        if new_end <= new_start:
+            new_end = _next_grid_time(beats, new_start)
+            if new_end <= new_start:
+                new_end = new_start + 0.001
+        if abs(new_start-old_start) >= 1e-9 or abs(new_end-old_end) >= 1e-9:
+            audit.append({'kind':'handShape','oldStartTime':old_start,'newStartTime':new_start,
+                          'oldEndTime':old_end,'newEndTime':new_end,
+                          'associatedChordCount':len(associated)})
+        shape.set('startTime', f'{new_start:.6f}')
+        shape.set('endTime', f'{new_end:.6f}')
+    return audit
+
+
+def _reconcile_handshape_windows(root, shape_matches):
+    """After decimal formatting, keep each originally-contained chord onset
+    inside its handShape's half-open [startTime, endTime) window."""
+    beats = sorted(float(b.get('time', 0)) for b in root.findall('./ebeats/ebeat'))
+    audit = []
+    for shape, associated in shape_matches.items():
+        if not associated:
+            continue
+        start, end = float(shape.get('startTime', 0)), float(shape.get('endTime', 0))
+        old_start, old_end = start, end
+        times = [float(chord.get('time', 0)) for chord in associated]
+        start = min(start, min(times))
+        last_chord = max(times)
+        if end <= last_chord:
+            end = _next_grid_time(beats, last_chord)
+            if end <= last_chord:
+                end = last_chord + 0.001
+        if end <= start:
+            end = max(_next_grid_time(beats, start), start + 0.001)
+        # Format here because this runs after the shared three-decimal pass.
+        start_text, end_text = f'{start:.3f}', f'{end:.3f}'
+        shape.set('startTime', start_text)
+        shape.set('endTime', end_text)
+        if abs(float(start_text)-old_start) >= 1e-9 or abs(float(end_text)-old_end) >= 1e-9:
+            audit.append({'kind':'handShape-post-rounding','oldStartTime':old_start,
+                          'newStartTime':float(start_text),'oldEndTime':old_end,
+                          'newEndTime':float(end_text),'associatedChordCount':len(associated)})
     return audit
 
 
@@ -264,7 +344,7 @@ def _tone_timeline(arr, role):
     return responses, audit, rows
 
 
-def _admission(root):
+def _admission(root, handshape_chords=None):
     issues = []
     beats = [float(e.get('time')) for e in root.findall('./ebeats/ebeat')]
     if len(beats) < 2 or any(b <= a for a, b in zip(beats, beats[1:])):
@@ -313,6 +393,14 @@ def _admission(root):
             finger = int(template.get('finger' + str(string), '-1'))
             if fret > 0 and (finger < 0 or child.get('leftHand') != str(finger)):
                 issues.append('Positive-fret chord fingering is incomplete; author fingers before R+ export')
+    for shape in root.findall('./levels/level/handShapes/handShape'):
+        start, end = float(shape.get('startTime', 'nan')), float(shape.get('endTime', 'nan'))
+        if not math.isfinite(start) or not math.isfinite(end) or end <= start:
+            issues.append('Hand-shape window must be finite and have positive duration')
+    for shape, associated in (handshape_chords or {}).items():
+        start, end = float(shape.get('startTime', 0)), float(shape.get('endTime', 0))
+        if any(not start <= float(chord.get('time', 0)) < end for chord in associated):
+            issues.append('Hand-shape window must bracket the final rounded time of each associated chord')
     previous_by_string = {}
     for chord in sorted(chords, key=lambda row: float(row.get('time', '0'))):
         onset = float(chord.get('time', '0'))
@@ -465,16 +553,201 @@ def _chart(project, arr, song_id, arrangement_id, rows, role):
     for container in root.iter():
         if 'count' in container.attrib:
             container.set('count', str(len(container)))
-    grid_audit = _snap_chart_to_grid(root) if arr.get('_rplus_grid_snap', True) else []
-    issues = _admission(root)
-    if issues:
-        raise pack_io.ProjectError('R+ chart admission review: ' + '; '.join(issues))
+    shape_matches = _handshape_chord_matches(root)
+    grid_audit = _snap_chart_to_grid(root, handshape_chords=shape_matches) if arr.get('_rplus_grid_snap', True) else []
     _normalize_decimals(root)
     _reclamp_bend_values(root)
+    grid_audit.extend(_reconcile_handshape_windows(root, shape_matches))
+    issues = _admission(root, shape_matches)
+    if issues:
+        raise pack_io.ProjectError('R+ chart admission review: ' + '; '.join(issues))
     root[:] = sorted(root, key=lambda element: _CANONICAL_ELEMENT_ORDER.index(element.tag)
                       if element.tag in _CANONICAL_ELEMENT_ORDER else len(_CANONICAL_ELEMENT_ORDER))
     ET.indent(root, space='    ')
     return ET.tostring(root, encoding='utf-8', xml_declaration=True), grid_audit
+
+
+_NOTE_NAMES = ('C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B')
+
+
+def _midi_name_octave(midi):
+    return _NOTE_NAMES[midi % 12], midi // 12 - 1
+
+
+def _keyboard_notes(arr):
+    """[(time, midi, sustain, hand)] for a keys arrangement, from plain notes and
+    chord children alike - mirrors pack_io._pitched_notes_for_notation but also
+    keeps each note's authored hand ('lh'/'rh'), which that helper discards."""
+    out = []
+    for n in arr.get('notes') or []:
+        pitch = n.get('pitch')
+        if isinstance(pitch, int) and not isinstance(pitch, bool) and 0 <= pitch <= 127:
+            out.append((float(n.get('time', 0) or 0), pitch, max(0.0, float(n.get('sustain', 0) or 0)), n.get('hand')))
+    for chord in arr.get('chords') or []:
+        ctime = chord.get('time', chord.get('t', 0))
+        for note in chord.get('notes') or []:
+            child = pack_io._chord_child(note, ctime, keys=True)
+            pitch = child.get('pitch')
+            if isinstance(pitch, int) and not isinstance(pitch, bool) and 0 <= pitch <= 127:
+                out.append((float(child.get('time', ctime) or 0), pitch, max(0.0, float(child.get('sustain', 0) or 0)), child.get('hand')))
+    out.sort(key=lambda row: (row[0], row[1]))
+    return out
+
+
+def _keyboard_admission(root):
+    """Admission checks for a Keyboard chart: only what applies to this schema
+    (no chords/templates/handShapes/tuning/capo here, so _admission's guitar/bass
+    checks don't apply)."""
+    issues = []
+    beats = [float(e.get('time')) for e in root.findall('./ebeats/ebeat')]
+    if len(beats) < 2 or any(b <= a for a, b in zip(beats, beats[1:])):
+        issues.append('Beat grid must be strictly increasing and contain at least two beats')
+    phrases = [float(e.get('time')) for e in root.findall('./phraseIterations/phraseIteration')]
+    if not phrases or phrases[0] != 0 or any(b <= a for a, b in zip(phrases, phrases[1:])):
+        issues.append('Phrase iterations must start at zero and increase')
+    notes = root.findall('./levels/level/notes/note')
+    duration = float(root.findtext('songLength') or 0)
+    if not math.isfinite(duration) or duration <= 0:
+        issues.append('R+ song length must be positive and finite')
+    if beats and (beats[0] < 0 or beats[-1] > duration + .001):
+        issues.append('Beat grid extends outside the declared song length')
+    if any(float(n.get('time', '0')) < 0 or float(n.get('time', '0')) > duration for n in notes):
+        issues.append('Standalone note onset falls outside the declared song length')
+    if any(start < 0 or start > duration for start in phrases):
+        issues.append('Phrase iteration falls outside the declared song length')
+    for index, start in enumerate(phrases):
+        end = phrases[index + 1] if index + 1 < len(phrases) else duration
+        count = sum(start <= float(n.get('time', 0)) < end for n in notes)
+        if count > 256:
+            issues.append(f'Phrase at {start:.3f}s has {count} notes; split at an authored beat before R+ export')
+    return sorted(set(issues))
+
+
+def _keyboard_chart(project, arr, song_id, arrangement_id, rows):
+    """Build a real R+-native Keyboard chart XML directly from OCE's own `keys`
+    note model (real `pitch`/`hand` fields - see _keyboard_notes), independent of
+    pack_io.save_xml()'s guitar/bass fretted-chord machinery, which the native
+    Keyboard schema has no equivalent for (confirmed: zero chords/chordTemplates/
+    handShapes, inert all-zero tuning, across the full validated-downloads
+    reference archive; see the plan this followed for the full evidence)."""
+    pack_io.validate_project(project)
+    duration = float(project['duration'])
+    if not rows or rows[0][0] != 0 or any(time > duration for time, _ in rows):
+        raise pack_io.ProjectError('R+ tone timeline must start at zero and stay within the song length')
+    notes = _keyboard_notes(arr)
+    if not notes:
+        raise pack_io.ProjectError('Keyboard arrangement has no notes to export')
+
+    root = ET.Element('song', version='19')
+    def add(tag, value):
+        element = ET.SubElement(root, tag)
+        element.text = str(value)
+        return element
+    add('songId', song_id)
+    add('arrangementId', arrangement_id)
+    title, artist, album = project.get('title', 'Untitled'), project.get('artist', ''), project.get('album', '')
+    add('title', title)
+    add('arrangement', 'Keyboard')
+    add('instrument', 'Keyboard')
+    add('offset', 0)
+    add('centOffset', pack_io._cent_offset(arr))
+    add('songLength', duration)
+    add('internalName', re.sub(r'[^A-Za-z0-9]', '', title) or 'Song')
+    add('songNameSort', _sort_key(title))
+    beats = project.get('beats', [])
+    add('startBeat', beats[0]['time'] if beats else 0)
+    add('averageTempo', 60 * pack_io._beat_quarters(project)[-1] / (beats[-1]['time'] - beats[0]['time'])
+        if len(beats) > 1 and beats[-1]['time'] > beats[0]['time'] else 120)
+    add('wavefilepath', '')
+    tuning = ET.SubElement(root, 'tuning')
+    for i in range(6):
+        tuning.set(f'string{i}', '0')
+    add('capo', 0)
+    add('artistName', artist)
+    add('artistNameSort', _sort_key(artist))
+    add('albumName', album)
+    add('albumNameSort', _sort_key(album))
+    year = pack_io.song_year(project.get('year'))
+    if year:
+        add('albumYear', year)
+    add('albumArt', '')
+    add('lastConversionDateTime', datetime.datetime.now().strftime('%m-%d-%y %H:%M'))
+    ET.SubElement(root, 'instrumentTone', id=ZERO)
+    iterations = ET.SubElement(root, 'toneIterations', count=str(len(rows)))
+    for time, tone_id in rows:
+        ET.SubElement(iterations, 'toneIteration', startTime=f'{time:.3f}', toneId=tone_id)
+    def container(tag, items):
+        element = ET.SubElement(root, tag, count=str(len(items)))
+        element.extend(items)
+        return element
+    container('phrases', [ET.Element('phrase', name='main', maxDifficulty='0')])
+    container('phraseIterations', [ET.Element('phraseIteration', time='0', phraseId='0', variation='')])
+    container('phraseProperties', [])
+    container('chordTemplates', [])
+    def _ebeat(index, b):
+        time = float(b.get('time', 0))
+        if index + 1 < len(beats):
+            interval = float(beats[index + 1].get('time', 0)) - time
+        elif index > 0:
+            interval = time - float(beats[index - 1].get('time', 0))
+        else:
+            interval = 0
+        bpm = 60 / interval if interval > 1e-9 else 120.0
+        attrs = {'time': pack_io._attr(time), 'bpm': f'{bpm:.6f}'}
+        if index == 0:
+            attrs['mainTempoLock'] = '1'
+        elif abs(bpm - _ebeat.previous_bpm) > 1e-3:
+            attrs['tempoLock'] = '1'
+        _ebeat.previous_bpm = bpm
+        return ET.Element('ebeat', attrs)
+    _ebeat.previous_bpm = None
+    container('ebeats', [_ebeat(i, b) for i, b in enumerate(beats)])
+    container('sections', [ET.Element('section', name=str(s.get('name', 'verse')), number=str(s.get('number', 1)),
+                                       startTime=str(s.get('start_time', s.get('time', 0)))) for s in project.get('sections', [])])
+    signatures = pack_io._project_signatures(project)
+    events = []
+    for signature in signatures:
+        numerator, denominator = signature['ts']
+        events.append(ET.Element('event', time=str(signature['time']), code=f'TS:{numerator}/{denominator}'))
+    container('events', sorted(events, key=lambda event: float(event.get('time', '0'))))
+    levels = ET.SubElement(root, 'levels', count='1')
+    level = ET.SubElement(levels, 'level', difficulty='0')
+    note_elements = []
+    for time, midi, sustain, hand in notes:
+        name, octave = _midi_name_octave(midi)
+        clef = 'treble' if midi >= 60 else 'bass'
+        staff = '1' if hand == 'rh' else '0' if hand == 'lh' else ('1' if midi >= 60 else '0')
+        note_elements.append(ET.Element('note', {
+            'time': f'{time:.3f}', 'sustain': f'{sustain:.3f}', 'midi': str(midi), 'name': name,
+            'octave': str(octave), 'clef': clef, 'staff': staff, 'fret': str(midi - 20), 'string': '0',
+        }))
+    def level_container(tag, items):
+        element = ET.SubElement(level, tag, count=str(len(items)))
+        element.extend(items)
+        return element
+    level_container('notes', note_elements)
+    level_container('chords', [])
+    level_container('handShapes', [])
+    level_container('anchors', [])
+    ET.SubElement(root, 'transcriptionTrack', difficulty='-1')
+    min_midi = min(midi for _, midi, _, _ in notes)
+    max_midi = max(midi for _, midi, _, _ in notes)
+    # keyLower/keyUpper: confirmed keyboardRange == keyUpper-keyLower+1 across the
+    # full reference archive, but their relation to the real note range is only
+    # an approximation there (exact midi-20 offset in 62.6% of entries, wider by a
+    # varying, non-round amount in the rest - see the plan this followed). This
+    # never under-represents the real range, which is the safe side to err on.
+    key_lower, key_upper = min_midi - 20, max_midi - 20
+    add('keyLower', key_lower)
+    add('keyUpper', key_upper)
+    pack_io._normalize_decimals(root)
+    issues = _keyboard_admission(root)
+    if issues:
+        raise pack_io.ProjectError('R+ chart admission review: ' + '; '.join(issues))
+    root[:] = sorted(root, key=lambda element: _CANONICAL_ELEMENT_ORDER.index(element.tag)
+                      if element.tag in _CANONICAL_ELEMENT_ORDER else len(_CANONICAL_ELEMENT_ORDER))
+    ET.indent(root, space='    ')
+    return ET.tostring(root, encoding='utf-8', xml_declaration=True), (min_midi, max_midi, key_lower, key_upper)
 
 
 def export(project, *, full_wem=None, preview_wem=None):
@@ -482,9 +755,9 @@ def export(project, *, full_wem=None, preview_wem=None):
     pack_io.validate_project(project)
     full = _wem(full_wem, 'Full audio') if full_wem is not None else _owned_audio(project, 'full')
     preview = _wem(preview_wem, 'Preview audio') if preview_wem is not None else _owned_audio(project, 'preview')
-    playable = [a for a in project['arrangements'] if not a.get('hidden') and not a.get('editorOnly') and a.get('type') in ('guitar', 'bass')]
+    playable = [a for a in project['arrangements'] if not a.get('hidden') and not a.get('editorOnly') and a.get('type') in ('guitar', 'bass', 'keys')]
     if not playable:
-        raise pack_io.ProjectError('R+ local folder needs a playable guitar or bass arrangement')
+        raise pack_io.ProjectError('R+ local folder needs a playable guitar, bass or keyboard arrangement')
     year = pack_io.song_year(project.get('year'))
     if year is None:
         raise pack_io.ProjectError('R+ local folder needs a four-digit song year')
@@ -508,24 +781,30 @@ def export(project, *, full_wem=None, preview_wem=None):
                      hashlib.sha256(full).hexdigest() + ':' + hashlib.sha256(preview).hexdigest() + ':' + hashlib.sha256(cover).hexdigest())
     arrangements, tone_files, audit, grid_audit = [], {}, [], []
     for arr in playable:
-        role = pack_io.arrangement_role(arr)
+        is_keys = arr.get('type') == 'keys'
+        role = 'keys' if is_keys else pack_io.arrangement_role(arr)
         arrangement_id = stable(song_id + ':' + str(arr['id']) + ':' + json.dumps(arr, sort_keys=True, default=str))
         responses, tone_audit, rows = _tone_timeline(arr, role)
         chart_path = 'charts/' + role + '-' + arrangement_id + '.xml'
-        files[chart_path], arr_grid_audit = _chart(project, arr, song_id, arrangement_id, rows, role)
+        entry = {'id': arrangement_id, 'role': role.title(), 'chart': chart_path, 'revision': 1,
+                 'is_free_play': True, 'tone_ids': sorted(responses)}
+        if is_keys:
+            files[chart_path], (_, _, key_lower, key_upper) = _keyboard_chart(project, arr, song_id, arrangement_id, rows)
+            entry.update(tuning={'string' + str(i): '0' for i in range(6)}, capo=0,
+                         centOffset=arr.get('centOffset', 0.0), keyboardRange=key_upper - key_lower + 1)
+        else:
+            files[chart_path], arr_grid_audit = _chart(project, arr, song_id, arrangement_id, rows, role)
+            tuning = {'string' + str(i): str(v) for i, v in enumerate(arr.get('tuning', []))}
+            entry.update(tuning=tuning, capo=arr.get('capo', 0), centOffset=arr.get('centOffset', 0.0))
+            grid_audit.extend({'arrangementId': arrangement_id, **item} for item in arr_grid_audit)
         for tone_id, response in responses.items():
             path = 'tones/tone_' + tone_id + '.json'
             data = _json(response)
             if path in tone_files and tone_files[path] != data:
                 raise pack_io.ProjectError('Conflicting tone file identity')
             tone_files[path] = data
-        tuning = {'string' + str(i): str(v) for i, v in enumerate(arr.get('tuning', []))}
-        arrangements.append({'id': arrangement_id, 'role': role.title(), 'chart': chart_path,
-                             'revision': 1, 'tuning': tuning, 'capo': arr.get('capo', 0),
-                             'centOffset': arr.get('centOffset', 0.0), 'is_free_play': True,
-                             'tone_ids': sorted(responses)})
+        arrangements.append(entry)
         audit.extend({'arrangementId': arrangement_id, **item} for item in tone_audit)
-        grid_audit.extend({'arrangementId': arrangement_id, **item} for item in arr_grid_audit)
     files.update(tone_files)
     tone_map = {path.removeprefix('tones/tone_').removesuffix('.json'): path for path in sorted(tone_files)}
     manifest = {'schema': 1, 'path_base': 'manifest_directory', 'songs': [{
