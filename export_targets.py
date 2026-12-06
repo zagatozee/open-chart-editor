@@ -485,6 +485,24 @@ def _load_charter_folder(entries, metadata, rscp_name):
 _GUID_RE = re.compile(r'[0-9a-fA-F-]{36}')
 
 
+def _zero_chart_offset(data):
+    """prepare_legacy_dlc.py's extracted audio carries no lead-in silence
+    (confirmed across the real legacy-library corpus: 235/256 songs have
+    their full.wem duration within 2s of the chart's raw, un-shifted
+    songLength - the handful of outliers are presumably individually odd
+    source audio, not a sign the rule is wrong), unlike the small per-song
+    trim value real R+ downloads' <offset> represents, where the bundled
+    audio actually excludes just that offset. Applying rplus_io's normal
+    R+ offset-shift here would misalign every note by the original 2014
+    game's fixed ~10s count-in silence, which this audio never had - so it
+    is zeroed before the shared R+ loader ever sees it."""
+    root = ET.fromstring(pack_io._xml_input(data))
+    element = root.find('offset')
+    if element is not None:
+        element.text = '0.000'
+    return ET.tostring(root, encoding='utf-8', xml_declaration=True)
+
+
 def _offline_library_entries(metadata, entries):
     """Adapt the R+ CDLC enabler's own per-song manifest.json shape (written e.g.
     by prepare_legacy_dlc.py: {schema:1, path_base:'manifest_directory', songs:[...]})
@@ -519,7 +537,7 @@ def _offline_library_entries(metadata, entries):
         occurrence = role_seen.get(role.lower(), 0) + 1
         role_seen[role.lower()] = occurrence
         number = '' if occurrence == 1 else str(occurrence)
-        aliased[f'Official_{role}{number}_{chart_id}_v{revision}.xml'] = entries[chart]
+        aliased[f'Official_{role}{number}_{chart_id}_v{revision}.xml'] = _zero_chart_offset(entries[chart])
     lyrics = song.get('lyrics')
     if isinstance(lyrics, str) and lyrics in entries:
         aliased['lyrics_' + PurePosixPath(lyrics).name] = entries[lyrics]

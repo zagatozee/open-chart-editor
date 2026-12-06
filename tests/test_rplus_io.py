@@ -160,6 +160,25 @@ class ReadTests(unittest.TestCase):
         with self.assertRaisesRegex(p.ProjectError, 'no arrangements'):
             e.load_folder_archive(as_zip(entries))
 
+    def test_offline_library_manifest_ignores_the_charts_own_offset(self):
+        # prepare_legacy_dlc.py's extracted audio carries no 2014-style lead-in
+        # silence (confirmed against the real legacy-library corpus), so a
+        # carried-over <offset> from the original 2014/RS1 chart must NOT be
+        # applied here - the raw, un-shifted times are the correct ones for
+        # this folder shape, unlike a genuine R+ download (see the sibling
+        # test_arrangement_and_lyrics_offsets_shift_their_timelines_earlier).
+        entries = {
+            'lead-0.xml': chart('Lead', 'Guitar', LEAD_BODY),
+            'manifest.json': json.dumps({'schema': 1, 'path_base': 'manifest_directory', 'songs': [{
+                'id': SONG, 'title': 'Test Song', 'artist': 'Nobody', 'album': 'Demo', 'year': 2024,
+                'arrangements': [{'id': LEAD, 'role': 'Lead', 'chart': 'lead-0.xml', 'revision': 1}],
+            }]}).encode(),
+        }
+        project = e.load_folder_archive(as_zip(entries))
+        lead = next(a for a in project['arrangements'] if a['name'] == 'Lead')
+        self.assertEqual([n['time'] for n in lead['notes']], [2.0, 2.5])
+        self.assertAlmostEqual(project['beats'][0]['time'], 0.0)
+
     def test_arrangement_and_lyrics_offsets_shift_their_timelines_earlier(self):
         lyrics = LYRICS.replace(b'<trueVocals>', b'<trueVocals><offset>0.500</offset>')
         project = open_folder(**{f'lyrics_{SONG}_en_v0.xml': lyrics})
