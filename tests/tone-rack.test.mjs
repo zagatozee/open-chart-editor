@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {GEAR_CATALOG,registerGearCatalog,createTone,validateTone,setGear,setKnob,importTone,exportTone,copyTone,allocateTone,removeTone,assignToneSlots,gearsForSlot,TonePreview,toneAuditionPlan} from '../src/tone-rack.js';
+import {GEAR_CATALOG,registerGearCatalog,createTone,validateTone,setGear,setKnob,importTone,exportTone,copyTone,allocateTone,removeTone,assignToneSlots,gearsForSlot,TonePreview,toneAuditionPlan,addAutomationLane,removeAutomationLane,setAutomationPoint,removeAutomationPoint} from '../src/tone-rack.js';
 test('authored neutral tone uses real compatible identifiers and roundtrips builder DTO shape',()=>{
  const tone=createTone('Original clean');assert.deepEqual(validateTone(tone),[]);
  assert.equal(tone.GearList.Amp.Key,'Amp_AT120');assert.equal(tone.GearList.Cabinet.Key,'Cab_AT0112C_57_Cone');
@@ -39,6 +39,31 @@ test('tone removal protects allocations, replaces references and copies independ
  const arrangement={tones:{base:'A',definitions:{A:original,B:copy},changes:[{time:3,name:'A'}],slots:['A','B']}};
  assert.throws(()=>removeTone(arrangement,'A'),/replacement/);removeTone(arrangement,'A',{replacement:'B'});
  assert.equal(arrangement.tones.base,'B');assert.equal(arrangement.tones.changes[0].name,'B');assert.deepEqual(arrangement.tones.slots,['B']);
+});
+
+test('SPECULATIVE (issue #34): automation lanes are per (tone, block, control), deduplicated, and points stay in time order',()=>{
+ const arrangement={tones:{base:'A',definitions:{A:createTone('A')},changes:[]}};
+ assert.throws(()=>addAutomationLane(arrangement,'Missing','Amp',{param:'gain'}),/existing tone/);
+ assert.throws(()=>addAutomationLane(arrangement,'A','Amp',{}),/exactly one/);
+ assert.throws(()=>addAutomationLane(arrangement,'A','Amp',{param:'gain',field:'mix'}),/exactly one/);
+ assert.throws(()=>addAutomationLane(arrangement,'A','NotASlot',{param:'gain'}),/slot/);
+ const lane=addAutomationLane(arrangement,'A','Amp',{param:'gain'});
+ const again=addAutomationLane(arrangement,'A','Amp',{param:'gain'});
+ assert.equal(again.id,lane.id);assert.equal(arrangement.tones.automation.length,1);
+ setAutomationPoint(arrangement,lane.id,2,.8);setAutomationPoint(arrangement,lane.id,1,.2,{curve:'linear'});
+ assert.deepEqual(lane.points.map(p=>[p.time,p.value,p.curve]),[[1,.2,'linear'],[2,.8,'hold']]);
+ setAutomationPoint(arrangement,lane.id,1,.5);assert.equal(lane.points.length,2);assert.equal(lane.points[0].value,.5);
+ assert.throws(()=>setAutomationPoint(arrangement,lane.id,-1,0),/nonnegative/);
+ assert.throws(()=>setAutomationPoint(arrangement,'missing',1,0),/Unknown/);
+ removeAutomationPoint(arrangement,lane.id,1);assert.equal(lane.points.length,1);
+ removeAutomationLane(arrangement,lane.id);assert.equal(arrangement.tones.automation.length,0);
+ assert.throws(()=>removeAutomationLane(arrangement,lane.id),/Unknown/);
+});
+test('SPECULATIVE (issue #34): removing a tone drops its automation lanes',()=>{
+ const arrangement={tones:{base:'A',definitions:{A:createTone('A'),B:createTone('B')},changes:[{time:0,name:'B'}]}};
+ addAutomationLane(arrangement,'A','Amp',{param:'gain'});
+ removeTone(arrangement,'A',{replacement:'B'});
+ assert.equal(arrangement.tones.automation.length,0);
 });
 
 

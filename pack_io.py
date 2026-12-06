@@ -85,6 +85,7 @@ MAX_MEMBERS = 4096
 MAX_COVER = 8 * 1024 * 1024
 MAX_RIG_LIBRARY = 8 * 1024 * 1024
 MAX_GUIDE_VOICE = 64 * 1024
+DEFAULT_RIG_LIBRARY_PATH = 'rigs/oce-guide-rigs.json'
 NOTE_TECH = ('sl slu bn bt bnv ho po hm hp pm mt vb tr ac tp ln fhm plk slp rh pkd fg ch sd ig').split()
 XML_TECH = dict(zip(NOTE_TECH, ('slideTo slideUnpitchTo bend bendType bendValues hammerOn pullOff harmonic harmonicPinch palmMute mute vibrato tremolo accent tap linkNext fretHandMute pluck slap rightHand pickDirection leftHand chordId scaleDegree ignore').split()))
 # These FeedBack advisory/teaching fields have no stock note XML attributes.
@@ -934,6 +935,17 @@ def _arrangement(raw, entry, index, drums=False):
     tones = copy.deepcopy(entry.get('tones') or raw.get('tones'))
     if isinstance(tones,dict):
         tones['changes'] = [{**c,'time':c.get('t',0)} for c in tones.get('changes',[])]
+        # SPECULATIVE (issue #34): tones.automation on the wire is always in
+        # feedpak-spec S6.9.2 shape (rig/block/param|field, t/v points) -
+        # never OCE's own editable shape, which only ever exists after this
+        # function runs. Kept verbatim for re-export (foreign lanes, or
+        # OCE's own from an earlier save, are never silently dropped); the
+        # editable array starts empty, since nothing here is yet addressable
+        # by tone name/knob key the way the editor's own lanes are.
+        if isinstance(tones.get('automation'),list):
+            if tones['automation']:
+                tones['_automationSource']=copy.deepcopy(tones['automation'])
+            tones['automation']=[]
         if isinstance(tones.get('definitions'),list):
             # Two definitions sharing a name must not collapse into one on this list->dict
             # conversion (done for editing convenience); disambiguate instead of losing data.
@@ -1739,6 +1751,23 @@ def _guide_voice_source_rig(guide_voice, rig_id, *, bypassed=False):
     return {'id':rig_id,'blocks':[block]}
 
 
+def _load_rig_library(manifest, entries):
+    """Shared rigs.json load for every OCE-side rig writer (guide voice, tone
+    rigs, ...), so they compose into one library instead of each defaulting
+    to a different file. Returns (entry_name, library_dict, had_existing_path)."""
+    existing_path=manifest.get('rigs')
+    if isinstance(existing_path,str) and existing_path:
+        name=_path(existing_path)
+        try:
+            library=_decode_json(entries[name]) if name in entries else None
+        except (ValueError,UnicodeError):
+            library=None
+        if not isinstance(library,dict) or not isinstance(library.get('rigs'),list):
+            raise ProjectError('Existing rig library is not a bounded rigs array; cannot add a rig')
+        return name,copy.deepcopy(library),True
+    return _path(DEFAULT_RIG_LIBRARY_PATH),{'version':1,'rigs':[]},False
+
+
 def _apply_guide_voice_rigs(project, manifest, entries):
     """Explicit opt-in only (arr['writeGuideVoiceRig']): binds the author's chosen
     offline guide instrument as a real portable source rig, so FeedBack and other
@@ -1749,19 +1778,7 @@ def _apply_guide_voice_rigs(project, manifest, entries):
     bound=[arr for arr in project['arrangements'] if not arr.get('editorOnly') and arr.get('writeGuideVoiceRig') and isinstance(arr.get('guideVoice'),dict)]
     if not bound:
         return
-    existing_path=manifest.get('rigs')
-    if isinstance(existing_path,str) and existing_path:
-        name=_path(existing_path)
-        try:
-            library=_decode_json(entries[name]) if name in entries else None
-        except (ValueError,UnicodeError):
-            library=None
-        if not isinstance(library,dict) or not isinstance(library.get('rigs'),list):
-            raise ProjectError('Existing rig library is not a bounded rigs array; cannot add the guide voice rig')
-        library=copy.deepcopy(library)
-    else:
-        name=_path('rigs/oce-guide-rigs.json')
-        library={'version':1,'rigs':[]}
+    name,library,had_existing=_load_rig_library(manifest,entries)
     existing_ids={rig.get('id') for rig in library['rigs'] if isinstance(rig,dict)}
     for arr in bound:
         rig_id=f"oce-guide-{arr['id']}"
@@ -1778,7 +1795,159 @@ def _apply_guide_voice_rigs(project, manifest, entries):
     if len(content)>MAX_RIG_LIBRARY:
         raise ProjectError('Rig library exceeds the eight MiB audition-context limit after adding the guide voice rig')
     entries[name]=content
-    manifest['rigs']=existing_path if isinstance(existing_path,str) and existing_path else 'rigs/oce-guide-rigs.json'
+    manifest['rigs']=manifest.get('rigs') if had_existing else DEFAULT_RIG_LIBRARY_PATH
+
+
+def _tone_rig_id(arr_id, tone_name):
+    slug=re.sub(r'[^a-z0-9]+','-',str(tone_name).lower()).strip('-') or 'tone'
+    return f"oce-tone-{arr_id}-{slug}"
+
+
+def _apply_tone_rigs(project, manifest, entries):
+    """SPECULATIVE (feedpak_rig.py): writes each guitar/bass GearList tone as
+    a portable rig (feedpak-spec S7.9) and binds tones.base_rig /
+    tones.changes[].rig to it, so a rig-aware reader plays OCE's tone
+    switches instead of falling back to tones.definitions or a single
+    default tone. A base/change already bound to a rig outside our own
+    oce-tone-<arrangement id>-<tone key> namespace is left alone - "parts
+    that already bind a rig aren't affected" (2026-11-28 reply on issue
+    #36) protects an externally- or manually-bound rig, not our own prior
+    output. Our own rigs ARE rebuilt/replaced on every save, in place (same
+    deterministic id), so block ids stay stable across rebuilds and any
+    tones.automation lane naming them keeps pointing at the same block
+    (feedpak-spec S6.9.2)."""
+    import feedpak_rig
+    targets=[arr for arr in project['arrangements']
+             if not arr.get('editorOnly') and arr.get('type') in ('guitar','bass')
+             and isinstance(arr.get('tones'),dict) and isinstance(arr['tones'].get('definitions'),dict) and arr['tones']['definitions']]
+    if not targets:
+        return
+    name,library,had_existing=_load_rig_library(manifest,entries)
+    by_id={rig.get('id'):i for i,rig in enumerate(library['rigs']) if isinstance(rig,dict)}
+    changed=False
+    for arr in targets:
+        tones=arr['tones']
+        changes=[c for c in tones.get('changes') or [] if isinstance(c,dict)]
+        # "Parts that already bind a rig aren't affected": a part counts as
+        # already bound - and is left alone wholesale, base and every change
+        # - if ANY existing base_rig/change.rig falls outside our own
+        # oce-tone-<arrangement id>-<tone key> namespace. Only once every
+        # existing reference is either absent or already ours do we rebuild.
+        base_name=tones.get('base')
+        foreign=bool(tones.get('base_rig')) and tones['base_rig']!=_tone_rig_id(arr['id'],base_name or '')
+        foreign=foreign or any(c.get('rig') and c['rig']!=_tone_rig_id(arr['id'],c.get('name') or '') for c in changes)
+        if foreign:
+            continue
+        definitions=tones['definitions']
+        instrument_hint='bass' if arr['type']=='bass' else None
+        resolved={}
+        def rig_for(tone_name):
+            if tone_name in resolved:
+                return resolved[tone_name]
+            dto=definitions.get(tone_name)
+            rig_id=None
+            if isinstance(dto,dict):
+                candidate=_tone_rig_id(arr['id'],tone_name)
+                rig=feedpak_rig.build_tone_rig(dto,candidate,instrument_hint=instrument_hint)
+                if rig is not None:
+                    if candidate in by_id:
+                        library['rigs'][by_id[candidate]]=rig
+                    else:
+                        by_id[candidate]=len(library['rigs'])
+                        library['rigs'].append(rig)
+                        if len(library['rigs'])>MAX_MEMBERS:
+                            raise ProjectError('Rig library exceeds the bounded rigs array limit')
+                    rig_id=candidate
+            resolved[tone_name]=rig_id
+            return rig_id
+        if base_name:
+            rig_id=rig_for(base_name)
+            if rig_id:
+                tones['base_rig']=rig_id
+                changed=True
+        for change in changes:
+            if change.get('name'):
+                rig_id=rig_for(change['name'])
+                if rig_id:
+                    change['rig']=rig_id
+                    changed=True
+    if not changed:
+        return
+    content=_json(library)
+    if len(content)>MAX_RIG_LIBRARY:
+        raise ProjectError('Rig library exceeds the eight MiB audition-context limit after adding tone rigs')
+    entries[name]=content
+    manifest['rigs']=manifest.get('rigs') if had_existing else DEFAULT_RIG_LIBRARY_PATH
+
+
+def _exported_automation_lanes(arr_id, source_automation, definitions, rigs_by_id):
+    """SPECULATIVE (issue #34): transforms OCE's own authored lane shape
+    (arr.tones.automation: {id,toneName,block,param|field,
+    points:[{time,value,curve}]}) into feedpak-spec S6.9.2 lanes
+    ({rig,block,param|field,points:[{t,v,curve}]}), on a COPY - this never
+    mutates the live, editable arr.tones.automation the editor keeps. A lane
+    is dropped, not written, when its tone has no rig in `rigs_by_id`
+    (foreign-bound, or the tone had no usable gear - see _apply_tone_rigs),
+    when its block no longer exists in that rig, or (for a `param` lane)
+    when the knob it names doesn't fold onto that block's own exported
+    params (feedpak_rig.resolve_control_key) - "a lane may only name a rig
+    and block that exist, with the param in the block's params" (S6.9.2).
+    `beat` is derived by the caller, the same way as tones.changes[].beat."""
+    import feedpak_rig
+    out=[]
+    for lane in source_automation or []:
+        if not isinstance(lane,dict) or not isinstance(lane.get('points'),list) or not lane['points']:
+            continue
+        if bool(lane.get('param')) == bool(lane.get('field')):
+            continue  # exactly one of param/field, never neither or both (feedpak-spec S6.9.2)
+        tone_name,block=lane.get('toneName'),lane.get('block')
+        rig=rigs_by_id.get(_tone_rig_id(arr_id,tone_name)) if tone_name else None
+        if not rig or not block:
+            continue
+        target=next((b for b in rig.get('blocks') or [] if isinstance(b,dict) and b.get('id')==str(block).lower()),None)
+        if not target:
+            continue
+        field=lane.get('field')
+        gear_key=None
+        if field:
+            if field not in ('mix','bypassed'):
+                continue
+            out_key,out_value='field',field
+        else:
+            dto=definitions.get(tone_name) or {}
+            gear=feedpak_rig._ci_get(dto,'GearList') or {}
+            item=feedpak_rig._ci_get(gear,block) or {}
+            gear_key=feedpak_rig._ci_get(item,'Key','PedalKey')
+            control_key=feedpak_rig.resolve_control_key(gear_key,block,lane.get('param')) if gear_key else None
+            if not control_key or control_key not in (target.get('params') or {}):
+                continue
+            out_key,out_value='param',control_key
+        points=[]
+        for point in lane['points']:
+            if not isinstance(point,dict) or not isinstance(point.get('time'),(int,float)) or isinstance(point.get('time'),bool) or not math.isfinite(point['time']):
+                continue
+            raw_value=point.get('value')
+            if not isinstance(raw_value,(int,float,str,bool)):
+                continue
+            if isinstance(raw_value,float) and not math.isfinite(raw_value):
+                continue
+            if field:
+                value=raw_value
+            else:
+                # The block's own params entry for this knob is already scaled
+                # (0..1 position, or {value,unit}); a lane must carry the same
+                # scale, not the raw GearList reading, or a Reader clamps or
+                # drops every point (feedpak-spec S6.9.2 Values).
+                value=feedpak_rig.resolve_control_value(gear_key,block,lane['param'],raw_value)
+                if value is None:
+                    continue
+            entry={'t':point['time'],'v':value}
+            if point.get('curve')=='linear':
+                entry['curve']='linear'
+            points.append(entry)
+        if points:
+            out.append({'rig':rig['id'],'block':target['id'],out_key:out_value,'points':points})
+    return out
 
 
 def save_feedpak(project,*,vocal_only=False):
@@ -1817,6 +1986,17 @@ def save_feedpak(project,*,vocal_only=False):
             raise ProjectError('Project embedded assets exceed the archive size limit')
         entries[name] = content
     _apply_guide_voice_rigs(project, manifest, entries)
+    _apply_tone_rigs(project, manifest, entries)
+    # SPECULATIVE (issue #34): loaded once, after the rig library above is final,
+    # so every arrangement's tones.automation (below) resolves against the same
+    # rebuilt rigs/blocks that _apply_tone_rigs just wrote.
+    rigs_by_id={}
+    rigs_path=manifest.get('rigs')
+    if isinstance(rigs_path,str) and rigs_path:
+        try:
+            rigs_by_id={rig.get('id'):rig for rig in _decode_json(entries[_path(rigs_path)]).get('rigs') or [] if isinstance(rig,dict)}
+        except (ValueError,UnicodeError,KeyError):
+            pass
     if 'cover' in project:
         if project['cover'] is None:
             manifest.pop('cover',None)
@@ -2033,6 +2213,25 @@ def save_feedpak(project,*,vocal_only=False):
                         else:change['beat']=beat
                 changes.append(change)
             tones['changes'] = changes
+            source_automation=tones.get('automation')
+            exported_automation=_exported_automation_lanes(arr['id'],source_automation,tones.get('definitions') or {},rigs_by_id)
+            for lane in exported_automation:
+                for point in lane['points']:
+                    beat=_grid_index(project.get('beats',[]),point['t']) if not own_tempos else None
+                    if beat is not None:point['beat']=beat
+            # Opaque passthrough (issue #34): a lane this save didn't just
+            # (re)generate - another tool's, or ours from before OCE could
+            # edit lanes in this session - is kept verbatim rather than
+            # silently dropped, unless this save just regenerated that exact
+            # (rig, block, control) triple, which supersedes it.
+            own_keys={(lane.get('rig'),lane.get('block'),lane.get('param') or lane.get('field')) for lane in exported_automation}
+            passthrough=[lane for lane in tones.pop('_automationSource',None) or []
+                         if isinstance(lane,dict) and (lane.get('rig'),lane.get('block'),lane.get('param') or lane.get('field')) not in own_keys]
+            merged_automation=exported_automation+passthrough
+            if merged_automation:
+                tones['automation']=merged_automation
+            else:
+                tones.pop('automation',None)
             if isinstance(tones.get('definitions'),dict):
                 # An empty definitions dict (the normal in-editor default for a part with no
                 # tone library yet) should not fabricate an empty "definitions": [] on a part
@@ -4362,8 +4561,19 @@ def merge_projects(target,incoming,arrangement_ids=None,align='time',offset=0,in
     def interpolate(value,source,destination):
         index=max(0,min(len(source)-2,bisect.bisect_right(source,value)-1))
         return destination[index]+(value-source[index])/(source[index+1]-source[index])*(destination[index+1]-destination[index])
+    beat_mismatch_warning=None
     if align=='beats':
         source_times,source_quarters=grid(incoming);target_times,target_quarters=grid(target)
+        # A single end-to-end proportional stretch (this alignment's whole method) only
+        # keeps every bar on the destination grid if source and destination agree on
+        # total bar/beat count; a tab transcribed with a different number of bars (common
+        # wherever a song has rubato or ambiguous meter) will stay off, worse the more the
+        # counts disagree, even though this stretch is applied exactly as intended.
+        source_span=source_quarters[-1]-source_quarters[0];target_span=target_quarters[-1]-target_quarters[0]
+        if source_span>0 and abs(source_span-target_span)/target_span>0.02:
+            beat_mismatch_warning=(f'Source and destination beat maps disagree on total length ({source_span:.1f} vs {target_span:.1f} quarter notes) - '
+                                    'a single proportional stretch cannot keep every bar aligned. Compare this against "Auto-align to the song audio" '
+                                    'and pick whichever one actually lines up, rather than trusting this option by default.')
         # Anchor source time zero at the chosen destination position BEFORE
         # following its tempo map. Adding seconds after the warp shifts later
         # tempo boundaries and puts notes off the existing destination beats.
@@ -4441,7 +4651,7 @@ def merge_projects(target,incoming,arrangement_ids=None,align='time',offset=0,in
         source_snapshot['_assetReferences']=asset_references
     add_member(snapshot,_json(source_snapshot))
     merged.setdefault('_imports',[]).append({'id':namespace,'snapshot':snapshot,'sourceManifest':copy.deepcopy(source_pack.get('manifest',{})),'alignment':align,'offset':offset,'barOffset':bar_offset})
-    warnings=[]
+    warnings=[beat_mismatch_warning] if beat_mismatch_warning else []
     def note_time(note):
         original=note.get('time',0);sustain=note.get('sustain',0)
         note['time']=warp(original);note['sustain']=max(0,round(warp(original+sustain)-warp(original),9))

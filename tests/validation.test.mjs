@@ -184,3 +184,49 @@ test('wire-format aliases, null collections and malformed records are determinis
   assert.deepEqual(validateProject(p),findChartIssues(p));assert.deepEqual(findChartIssues(p),findChartIssues(p));
   assert.equal(findChartIssues(null)[0].code,'project.invalid');assert.ok(codes({duration:0,arrangements:[]}).includes('arrangements.empty'));
 });
+
+test('R+ phrase pitch cap only fires for the rplus profile, with or without authored phrase markers',()=>{
+  const p=chart(),a=p.arrangements[0];
+  a.notes=Array.from({length:257},(_,i)=>note('n'+i,i*0.05,0,3,0));
+  p.duration=20;
+  assert.ok(findChartIssues(p,'rplus').some(x=>x.code==='rplus.phraseCapacity'));
+  assert.ok(!codes(p).includes('rplus.phraseCapacity'));
+  assert.ok(!findChartIssues(p,'cdlc').some(x=>x.code==='rplus.phraseCapacity'));
+  a.phrases=[{time:0,name:'all'}];
+  assert.ok(findChartIssues(p,'rplus').some(x=>x.code==='rplus.phraseCapacity'));
+  a.phrases=[{time:0,name:'a'},{time:7,name:'b'}];
+  assert.ok(!findChartIssues(p,'rplus').some(x=>x.code==='rplus.phraseCapacity'),'split across two phrases, neither exceeds 256');
+  a.notes=Array.from({length:257},(_,i)=>note('n'+i,i*0.025,0,3,0));
+  assert.ok(findChartIssues(p,'rplus').some(x=>x.code==='rplus.phraseCapacity'),'now dense enough that one phrase alone exceeds 256');
+});
+
+test('R+ phrase pitch cap counts chord pitches too, and never fires for a keys part',()=>{
+  const p=chart(),a=p.arrangements[0];
+  a.chord_templates=[template([3,3,3,3,3,3],[1,1,1,1,1,1])];
+  a.chords=Array.from({length:50},(_,i)=>({time:i*0.1,chord_id:0}));
+  assert.ok(findChartIssues(p,'rplus').some(x=>x.code==='rplus.phraseCapacity'),'50 chords of 6 notes each is 300 pitches');
+  const keys=chart('keys',6);keys.arrangements[0].notes=Array.from({length:300},(_,i)=>({id:'k'+i,time:i*0.05,pitch:60,sustain:0}));
+  assert.ok(!findChartIssues(keys,'rplus').some(x=>x.code==='rplus.phraseCapacity'));
+});
+
+test('R+ requires a fretting-hand finger on every positive-fret chord member',()=>{
+  const p=chart(),a=p.arrangements[0];
+  a.chord_templates=[template([3,3,-1,-1,-1,-1],[1,1,-1,-1,-1,-1])];
+  a.chords=[{time:1,chord_id:0,notes:[note('a',1,0,3,.5,{left_hand:1}),note('b',1,1,3,.5)]}];
+  assert.ok(findChartIssues(p,'rplus').some(x=>x.code==='rplus.chordFingering'&&x.note==='b'));
+  assert.ok(!codes(p).includes('rplus.chordFingering'));
+  a.chords[0].notes[1].techniques.left_hand=1;
+  assert.ok(!findChartIssues(p,'rplus').some(x=>x.code==='rplus.chordFingering'));
+});
+
+test('R+ flags a chord re-striking a string within 10ms of its previous sustain end',()=>{
+  const p=chart(),a=p.arrangements[0];
+  a.chord_templates=[template([3,3,-1,-1,-1,-1],[1,1,-1,-1,-1,-1])];
+  a.chords=[
+    {time:1,chord_id:0,notes:[note('a0',1,0,3,.5,{left_hand:1}),note('a1',1,1,3,.5,{left_hand:1})]},
+    {time:1.505,chord_id:0,notes:[note('b0',1.505,0,3,.5,{left_hand:1}),note('b1',1.505,1,3,.5,{left_hand:1})]},
+  ];
+  assert.ok(findChartIssues(p,'rplus').some(x=>x.code==='rplus.chordRestrike'));
+  a.chords[1].time=a.chords[1].notes[0].time=a.chords[1].notes[1].time=1.6;
+  assert.ok(!findChartIssues(p,'rplus').some(x=>x.code==='rplus.chordRestrike'));
+});

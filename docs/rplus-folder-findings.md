@@ -92,3 +92,93 @@ templates, notes) looks feasible.
 4. Tests: synthetic fixtures only (no R+ data in the repo).
 5. MIDI piano import and alignment check on Opeth; write the chart into the song folder.
 6. `.rsw` read-only import, if time allows.
+
+## Guitar Pro piano import onto an existing legacy-library chart (2026-12-06)
+
+Case: adding a Piano arrangement, from a fan-made Guitar Pro tab
+(`Queen - Bohemian Rhapsody.gpx`), onto the existing converted 2014/RS1
+Bohemian Rhapsody folder in `legacy-library`, which already has its own
+real-audio-synced beat map (bass/lead/rhythm charts, 140 measures, 555
+beats, duration 367.115s matching the real audio almost exactly).
+
+**Measured facts, not assumed:**
+- The GPX's own beat map (via `pack_io.load_guitarpro`): 547 beats, 143
+  measures, mapped duration 349.983s - a different bar count and a ~17s
+  shorter overall duration than the real song. Quarter-note span
+  disagreement vs. the destination: 1.44% (546 vs 554 quarters).
+- `merge_projects(..., align='beats')` does one continuous proportional
+  stretch of source quarter-position onto destination quarter-position; a
+  1.44% disagreement spreads a small, usually-tolerable drift across the
+  whole song rather than a catastrophic one, since the actual output
+  times still follow the *destination's* real tempo map throughout.
+- Both audio-anchored alternatives were tried and **both failed their own
+  built-in confidence gates** on this song, run against the real decoded
+  `full.wem` (467s via vgmstream, a Wwise-Vorbis container standard audio
+  libraries can't read directly - decode first):
+  - `tools/assist/gp_assist.py align-sync` (local sync engine): spread
+    3061ms (gate requires <100ms), coverage 0.0, "below the ship gate".
+  - `align-ensemble` (Docker `gp-to-feedpak:eval-beatthis`, beat-SSM
+    ensemble): its two beat trackers agree within 100ms on 0% of beats,
+    median disagreement 51 seconds.
+  - Read as a genuine property of this song, not a tool bug: Bohemian
+    Rhapsody's a cappella intro and operatic section have no steady pulse
+    for audio beat-tracking to lock onto.
+- **Chosen: `align='beats'` (current destination beat map), offset=0, no
+  bar_offset.** Cross-checked independently (not just trusted because the
+  audio options failed): binning the merged Piano arrangement's note
+  times into 20s windows shows a sharp density dip exactly across the
+  hard-rock guitar-solo section (~180-200s, 9 notes vs 50-100 in
+  neighbouring windows) and a density peak across the operatic
+  "Bismillah" section (~220-300s) - both match the song's real structure,
+  independent corroboration beyond the quarter-span arithmetic alone.
+- `pack_io.merge_projects` now (`c2f874d`) warns when the two beat maps'
+  quarter-note spans disagree by more than 2%, naming the mismatch and
+  pointing at "Align to the song audio" as the alternative to try -
+  requested so a future mismatch like this is flagged for the user to
+  compare options, rather than trusting one default silently. This real
+  case's 1.44% disagreement is under that threshold, so no warning fires
+  here; the threshold is a first cut, not calibrated against more than
+  this one real example.
+- `_keyboard_chart()`'s admission check caps a phrase at 256 notes; a
+  real multi-minute part needs more than the one "main" phrase it used to
+  emit unconditionally (2098 note voices here, once chord children are
+  counted alongside plain notes - not a bug, `_keyboard_notes()` is
+  documented to include both). Fixed (`755fb6c`) to chunk into phrases of
+  up to 200.
+- Result written into the real folder: `keys-5.xml` (chart),
+  `tone_198d7447-4e64-4a7b-b1c0-b5eda1e6983b.json` (tone - a retained
+  fallback preset, since the GPX import carries no real R+ tone/gear
+  definition; review/replace before use), and a new arrangement entry in
+  `manifest.json` (role `Keys`, `conversion_state` names exactly what was
+  tried and rejected, so this doesn't read as silently authoritative).
+
+**Correction, same day:** the above anchor (`offset=0`, i.e. "line up
+the two beat maps' own starting points") was wrong in practice - the
+user's ear-check caught it immediately ("not even close to in sync")
+and supplied the real anchor: the piano's first audible note falls on
+beat 1 of **measure 7** in the destination's own beat map. Checking the
+GPX source confirmed its first note (time 14.167s) falls on *its own*
+measure 5 - a different bar count from the destination at that point in
+the song, consistent with the 1.44% quarter-span disagreement noted
+above, not just a rounding slip.
+
+Fix: instead of anchoring source quarter-0 to destination quarter-0
+(via `offset=0`), solved for the `offset` seconds value (destination
+time) that makes `align='beats'`'s proportional warp map the piano's
+first real note exactly onto the destination's measure-7 time
+(27.752s) - `offset≈13.9467`. The rest of the song still follows the
+same one-continuous-stretch warp from that corrected anchor; this is
+`pack_io.merge_projects`'s existing `offset` parameter used as designed,
+not a new code path. No code changes were required - this was solely a
+re-run of the existing merge with a better-chosen `offset`. Re-exported
+`keys-5.xml` and `tone_198d7447-4e64-4a7b-b1c0-b5eda1e6983b.json`
+(same arrangement/tone IDs, content replaced) and updated
+`manifest.json`'s `conversion_state` and `keyboardRange` (45 -> 54, the
+real min/max pitch range widened once the correct portion of the GPX
+timeline is in play).
+
+Process note for next time: before trusting a `align='beats'`
+start-of-song anchor on an import with a known bar-count mismatch,
+get (or do) an ear-check for one unambiguous landmark note first - the
+quarter-span-disagreement warning only says *that* the maps disagree,
+not *where* in the destination the source's content actually starts.

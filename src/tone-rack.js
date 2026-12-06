@@ -107,7 +107,51 @@ export function removeTone(arrangement,name,{replacement=null}={}) {
   if(used&&(!replacement||replacement===name||!Object.hasOwn(tones.definitions,replacement)))throw Error('Choose a replacement for this allocated tone');
   if(tones.base===name)tones.base=replacement;
   tones.changes=(tones.changes||[]).map(change=>change.name===name?{...change,name:replacement}:change);
-  delete tones.definitions[name];tones.slots=(tones.slots||[]).map(slot=>slot===name?replacement:slot).filter((slot,index,list)=>slot&&list.indexOf(slot)===index);return tones;
+  delete tones.definitions[name];tones.slots=(tones.slots||[]).map(slot=>slot===name?replacement:slot).filter((slot,index,list)=>slot&&list.indexOf(slot)===index);
+  tones.automation=(tones.automation||[]).filter(lane=>lane.toneName!==name);
+  return tones;
+}
+
+// SPECULATIVE (issue #34): authored parameter ramps, saved alongside a tone's
+// GearList and mapped onto a feedpak-spec tones.automation lane (S6.9.2) at
+// export, once the exported tone has a rig (see #36, feedpak_rig.py). A lane
+// names its tone by name, not by the rig id that export derives from it, the
+// same way tones.changes/base already name a tone by name - stable across a
+// tone rename only so far as the rename itself is handled, which it is not,
+// matching every other by-name reference here.
+let laneSequence=0;
+const laneId = () => `auto-${Date.now().toString(36)}-${++laneSequence}`;
+const automationFor = arrangement => (tonesFor(arrangement).automation ||= []);
+export function addAutomationLane(arrangement,toneName,slot,{param=null,field=null}={}) {
+  const tones=tonesFor(arrangement);
+  if(!Object.hasOwn(tones.definitions||{},toneName))throw Error('Choose an existing tone definition');
+  if(!SLOT_CATALOG.find(item=>item.key===slot)&&slot!=='level')throw Error('Unknown gear slot');
+  if(!param===!field)throw Error('A lane automates exactly one control or one field');
+  if(field&&field!=='mix'&&field!=='bypassed')throw Error('Field must be mix or bypassed');
+  const lanes=automationFor(arrangement);
+  const existing=lanes.find(lane=>lane.toneName===toneName&&lane.block===slot&&(lane.param||null)===param&&(lane.field||null)===field);
+  if(existing)return existing;
+  const lane={id:laneId(),toneName,block:slot,param,field,points:[]};
+  if(!param)delete lane.param;if(!field)delete lane.field;
+  lanes.push(lane);return lane;
+}
+export function removeAutomationLane(arrangement,id) {
+  const lanes=automationFor(arrangement),index=lanes.findIndex(lane=>lane.id===id);
+  if(index<0)throw Error('Unknown automation lane');
+  lanes.splice(index,1);
+}
+export function setAutomationPoint(arrangement,id,time,value,{curve='hold'}={}) {
+  if(!Number.isFinite(time)||time<0)throw Error('Automation point time must be nonnegative');
+  if(curve!=='hold'&&curve!=='linear')throw Error('Curve must be hold or linear');
+  const lane=automationFor(arrangement).find(item=>item.id===id);if(!lane)throw Error('Unknown automation lane');
+  const existing=lane.points.find(point=>Math.abs(point.time-time)<1e-7);
+  if(existing){existing.value=value;existing.curve=curve;}
+  else{lane.points.push({time,value,curve});lane.points.sort((a,b)=>a.time-b.time);}
+  return lane;
+}
+export function removeAutomationPoint(arrangement,id,time) {
+  const lane=automationFor(arrangement).find(item=>item.id===id);if(!lane)throw Error('Unknown automation lane');
+  lane.points=lane.points.filter(point=>Math.abs(point.time-time)>=1e-7);
 }
 
 // Pure UI disclosure plan; native tone bytes/authoring definitions are never rewritten.

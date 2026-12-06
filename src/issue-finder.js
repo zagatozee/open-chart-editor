@@ -8,7 +8,7 @@ export class IssueFinder {
  dispose(){this.history?.listeners.delete(this.listener);this.history=null;this.cache.clear();}
  get(profile='feedpak'){
   if(!this.history)throw Error('Bind an authoring history before analyzing');
-  if(!['feedpak','cdlc','oce'].includes(profile))throw Error('Unknown validation profile');
+  if(!['feedpak','cdlc','oce','rplus'].includes(profile))throw Error('Unknown validation profile');
   if(this.cache.has(profile))return this.cache.get(profile);
   const project=this.history.project,target=profile==='oce'?'feedpak':profile,byId=new Map(project.arrangements.map(a=>[a.id,a]));
   const activeId=a=>a.activeDifficulty??Math.max(...(a.difficulties||[]).map(l=>l.difficulty));

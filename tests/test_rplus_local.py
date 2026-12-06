@@ -132,6 +132,41 @@ class RPlusLocalTests(unittest.TestCase):
         self.assertAlmostEqual(float(tone_change.get('startTime')), 0.125, places=3)
         self.assertEqual({entry['kind'] for entry in audit}, {'note', 'toneIteration'})
 
+    def test_snap_and_final_rounding_keep_handshape_around_its_chord(self):
+        chart = ET.fromstring('''<song>
+            <ebeats count="2"><ebeat time="0" /><ebeat time="0.5" /></ebeats>
+            <levels count="1"><level difficulty="0">
+                <chords count="1"><chord time="0.126" chordId="0"><chordNote time="0.126" string="0" fret="3" sustain="0" /></chord></chords>
+                <handShapes count="1"><handShape chordId="0" startTime="0.126" endTime="0.140" /></handShapes>
+            </level></levels>
+        </song>''')
+        associated = rplus_local._handshape_chord_matches(chart)
+        audit = rplus_local._snap_chart_to_grid(chart, handshape_chords=associated)
+        rplus_local._normalize_decimals(chart)
+        audit.extend(rplus_local._reconcile_handshape_windows(chart, associated))
+        shape = chart.find('.//handShape')
+        chord = chart.find('.//chord')
+        self.assertLessEqual(float(shape.get('startTime')), float(chord.get('time')))
+        self.assertLess(float(chord.get('time')), float(shape.get('endTime')))
+        self.assertIn('handShape', {item['kind'] for item in audit})
+        self.assertEqual(shape.get('startTime'), f'{float(shape.get("startTime")):.3f}')
+        self.assertEqual(shape.get('endTime'), f'{float(shape.get("endTime")):.3f}')
+
+    def test_post_rounding_handshape_reconcile_expands_exclusive_end(self):
+        chart = ET.fromstring('''<song>
+            <ebeats count="2"><ebeat time="0" /><ebeat time="0.5" /></ebeats>
+            <levels count="1"><level difficulty="0">
+                <chords count="1"><chord time="0.126" chordId="0" /></chords>
+                <handShapes count="1"><handShape chordId="0" startTime="0.125" endTime="0.1254" /></handShapes>
+            </level></levels>
+        </song>''')
+        shape = chart.find('.//handShape')
+        chord = chart.find('.//chord')
+        reconciled = rplus_local._reconcile_handshape_windows(chart, {shape: [chord]})
+        self.assertLessEqual(float(shape.get('startTime')), float(chord.get('time')))
+        self.assertLess(float(chord.get('time')), float(shape.get('endTime')))
+        self.assertEqual(reconciled[0]['kind'], 'handShape-post-rounding')
+
     def test_snap_chart_to_grid_carries_bend_values_along_with_their_note(self):
         # Found via live bisection: a note's bendValues are timed relative to
         # its authored onset, so shifting the note without shifting them left
@@ -433,6 +468,74 @@ class RPlusLocalTests(unittest.TestCase):
         self.assertIn('manifest.json', paths)
         self.assertIn('full.wem', paths)
         self.assertEqual(sum(path.startswith('tones/tone_') for path in paths), 30)
+
+
+    def test_native_keyboard_arrangement_exports_the_real_schema_not_guitar(self):
+        source = project()
+        keys_tone = {'T0': {'Key': 'SourceKeys', 'Name': 'Default', 'Volume': -12,
+                             'GearList': {'Amp': {'Key': 'Amp_TW26', 'Type': 'Amps', 'KnobValues': {}, 'Bypass': False}}}}
+        source['arrangements'] = [{'id': 'piano', 'name': 'Piano', 'type': 'keys', 'role': 'keys',
+            'notes': [{'id': 'n0', 'time': 0, 'pitch': 48, 'sustain': .5, 'hand': 'lh', 'techniques': {}},
+                      {'id': 'n1', 'time': 1, 'pitch': 72, 'sustain': .25, 'hand': 'rh', 'techniques': {}}],
+            'chords': [], 'chord_templates': [], 'anchors': [], 'handshapes': [], 'phrases': [{'time': 0, 'name': 'P'}],
+            'tones': {'base': 'T0', 'changes': [], 'definitions': keys_tone}}]
+        tree, _ = export_targets.rplus_local_folder(source, full_wem=WEM, preview_wem=WEM)
+        manifest = json.loads(tree.entries['manifest.json'])
+        arr_entry = manifest['songs'][0]['arrangements'][0]
+        self.assertEqual(arr_entry['role'], 'Keys')
+        self.assertTrue(arr_entry['chart'].startswith('charts/keys-'))
+        self.assertEqual(arr_entry['keyboardRange'], (72 - 20) - (48 - 20) + 1)
+        chart = ET.fromstring(tree.entries[arr_entry['chart']])
+        self.assertEqual(chart.findtext('instrument'), 'Keyboard')
+        self.assertEqual(chart.findtext('arrangement'), 'Keyboard')
+        self.assertEqual(len(chart.findall('./chordTemplates/chordTemplate')), 0)
+        self.assertEqual(len(chart.findall('./levels/level/chords/chord')), 0)
+        self.assertEqual(chart.find('tuning').get('string0'), '0')
+        self.assertEqual(chart.findtext('capo'), '0')
+        notes = chart.findall('./levels/level/notes/note')
+        self.assertEqual(len(notes), 2)
+        low, high = sorted(notes, key=lambda n: int(n.get('midi')))
+        self.assertEqual((low.get('clef'), low.get('staff'), low.get('name'), low.get('octave')), ('bass', '0', 'C', '3'))
+        self.assertEqual((high.get('clef'), high.get('staff'), high.get('name'), high.get('octave')), ('treble', '1', 'C', '5'))
+        self.assertEqual(int(chart.findtext('keyLower')), 48 - 20)
+        self.assertEqual(int(chart.findtext('keyUpper')), 72 - 20)
+
+    def test_keyboard_chart_splits_a_long_part_into_multiple_phrases(self):
+        # A single phrase covering the whole song only holds up to the 256-note
+        # admission cap; a real multi-minute piano part needs more than that
+        # (confirmed exporting a real Guitar Pro piano transcription of Bohemian
+        # Rhapsody, which has 2098 note voices across its ~6 minutes).
+        source = project()
+        keys_tone = {'T0': {'Key': 'SourceKeys', 'Name': 'Default', 'Volume': -12,
+                             'GearList': {'Amp': {'Key': 'Amp_TW26', 'Type': 'Amps', 'KnobValues': {}, 'Bypass': False}}}}
+        source['duration'] = 300
+        notes = [{'id': f'n{i}', 'time': i * 0.5, 'pitch': 60, 'sustain': .1, 'hand': 'rh', 'techniques': {}} for i in range(500)]
+        source['arrangements'] = [{'id': 'piano', 'name': 'Piano', 'type': 'keys', 'role': 'keys',
+            'notes': notes, 'chords': [], 'chord_templates': [], 'anchors': [], 'handshapes': [],
+            'phrases': [{'time': 0, 'name': 'P'}], 'tones': {'base': 'T0', 'changes': [], 'definitions': keys_tone}}]
+        tree, _ = export_targets.rplus_local_folder(source, full_wem=WEM, preview_wem=WEM)
+        manifest = json.loads(tree.entries['manifest.json'])
+        chart = ET.fromstring(tree.entries[manifest['songs'][0]['arrangements'][0]['chart']])
+        self.assertEqual(len(chart.findall('./levels/level/notes/note')), 500)
+        iterations = chart.findall('./phraseIterations/phraseIteration')
+        self.assertGreater(len(iterations), 1)
+        times = [float(it.get('time')) for it in iterations]
+        self.assertEqual(times[0], 0.0)
+        self.assertEqual(times, sorted(times))
+        self.assertEqual(len(times), len(set(times)))
+        for start, end in zip(times, times[1:] + [source['duration']]):
+            self.assertLessEqual(sum(start <= n['time'] < end for n in notes), 256)
+
+    def test_stock_rocksmith_xml_still_rejects_keys(self):
+        source = project()
+        source['arrangements'] = [{'id': 'piano', 'name': 'Piano', 'type': 'keys', 'role': 'keys',
+            'notes': [{'id': 'n0', 'time': 0, 'pitch': 60, 'sustain': .5, 'hand': 'rh', 'techniques': {}}],
+            'chords': [], 'chord_templates': [], 'anchors': [], 'handshapes': [], 'phrases': [{'time': 0, 'name': 'P'}],
+            'tones': {'base': None, 'changes': [], 'definitions': {}}}]
+        with self.assertRaisesRegex(pack_io.ProjectError, 'Rocksmith 2014 XML supports guitar and bass only'):
+            pack_io.save_xml(source, 'piano')
+        with self.assertRaisesRegex(pack_io.ProjectError, 'Rocksmith 2014 XML supports guitar and bass only'):
+            pack_io.save_xml(source, 'piano', rplus_native=True)
 
 
 if __name__ == '__main__':

@@ -90,6 +90,158 @@ class BassStringCountImportTests(unittest.TestCase):
         self.assertEqual(arranged['stringCount'],6)
 
 
+class TonesToRigsOnSaveTests(unittest.TestCase):
+    """SPECULATIVE (feedpak_rig.py, pack_io._apply_tone_rigs): one FeedPak
+    rig per GearList tone, bound through tones.base_rig/changes[].rig."""
+    def _song(self,kind='guitar',count=6):
+        song=project(kind,count)
+        song['arrangements'][0]['tones']={'base':'Crunch','changes':[{'time':1,'name':'Lead Drive'}],
+            'definitions':{'Crunch':{'GearList':{'Amp':{'Key':'Amp_AT120','KnobValues':{'Amp_AT120_Gain':60}}}},
+                           'Lead Drive':{'GearList':{'Amp':{'Key':'Amp_AT120','KnobValues':{'Amp_AT120_Gain':90}}}}}}
+        return song
+
+    def test_base_and_change_tones_each_get_their_own_rig(self):
+        with zipfile.ZipFile(io.BytesIO(p.save_feedpak(self._song()))) as z:
+            manifest=yaml.safe_load(z.read('manifest.yaml'))
+            rigs=json.loads(z.read(manifest['rigs']))
+            arr=json.loads(z.read(manifest['arrangements'][0]['file']))
+        self.assertEqual({r['id'] for r in rigs['rigs']},{'oce-tone-lead-crunch','oce-tone-lead-lead-drive'})
+        self.assertEqual(arr['tones']['base_rig'],'oce-tone-lead-crunch')
+        self.assertEqual(arr['tones']['changes'][0]['rig'],'oce-tone-lead-lead-drive')
+        self.assertIn('definitions',arr['tones'])
+
+    def test_rebuild_replaces_the_same_id_in_place(self):
+        song=self._song()
+        with zipfile.ZipFile(io.BytesIO(p.save_feedpak(song))) as z:
+            first=json.loads(z.read('rigs/oce-guide-rigs.json'))
+        song['arrangements'][0]['tones']['definitions']['Crunch']['GearList']['Amp']['KnobValues']['Amp_AT120_Gain']=99
+        with zipfile.ZipFile(io.BytesIO(p.save_feedpak(song))) as z:
+            second=json.loads(z.read('rigs/oce-guide-rigs.json'))
+        self.assertEqual(len(first['rigs']),len(second['rigs']))
+        self.assertEqual({r['id'] for r in first['rigs']},{r['id'] for r in second['rigs']})
+        crunch=next(r for r in second['rigs'] if r['id']=='oce-tone-lead-crunch')
+        self.assertNotEqual(crunch['blocks'][0]['params']['gain'],
+                             next(r for r in first['rigs'] if r['id']=='oce-tone-lead-crunch')['blocks'][0]['params']['gain'])
+
+    def test_externally_bound_rig_is_left_alone(self):
+        song=self._song()
+        song['arrangements'][0]['tones']['base_rig']='external-rig'
+        data=p.save_feedpak(song)
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            self.assertFalse(any('rigs' in n for n in z.namelist()))
+            manifest=yaml.safe_load(z.read('manifest.yaml'))
+            arr=json.loads(z.read(manifest['arrangements'][0]['file']))
+        self.assertEqual(arr['tones']['base_rig'],'external-rig')
+
+    def test_shares_the_rig_library_with_guide_voice_rigs(self):
+        song=self._song()
+        keys=project('keys',6)['arrangements'][0];keys['id']='keys';keys['notes'][0]['pitch']=64
+        keys['writeGuideVoiceRig']=True;keys['guideVoice']={'version':1,'family':'strings','program':42}
+        song['arrangements'].append(keys)
+        with zipfile.ZipFile(io.BytesIO(p.save_feedpak(song))) as z:
+            manifest=yaml.safe_load(z.read('manifest.yaml'))
+            self.assertEqual(manifest['rigs'],'rigs/oce-guide-rigs.json')
+            rigs=json.loads(z.read(manifest['rigs']))
+        ids={r['id'] for r in rigs['rigs']}
+        self.assertIn('oce-guide-keys',ids)
+        self.assertIn('oce-tone-lead-crunch',ids)
+
+    def test_keys_and_drums_are_not_given_tone_rigs(self):
+        song=self._song('keys',6)
+        song['arrangements'][0]['notes'][0]['pitch']=64
+        data=p.save_feedpak(song)
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            self.assertFalse(any('rigs' in n for n in z.namelist()))
+
+
+class ToneAutomationExportTests(unittest.TestCase):
+    """SPECULATIVE (issue #34): arr.tones.automation (OCE's own authored
+    lane shape) maps onto feedpak-spec S6.9.2 lanes at export, on a copy -
+    the live, editable project is never mutated by this."""
+    def _song(self,automation):
+        song=project()
+        song['beats']=[{'time':i*0.5,'measure':1 if i%4==0 else -1} for i in range(20)]
+        song['arrangements'][0]['tones']={'base':'Crunch','changes':[],
+            'definitions':{'Crunch':{'GearList':{'Amp':{'Key':'Amp_AT120','KnobValues':{'Amp_AT120_Gain':60}}}}},
+            'automation':automation}
+        return song
+
+    def _export(self,song):
+        with zipfile.ZipFile(io.BytesIO(p.save_feedpak(song))) as z:
+            manifest=yaml.safe_load(z.read('manifest.yaml'))
+            return json.loads(z.read(manifest['arrangements'][0]['file']))['tones']
+
+    def test_param_lane_folds_the_oce_knob_key_onto_the_exported_control(self):
+        """The lane's point values are raw GearList-scale knob readings (1..100
+        for Amp_AT120_Gain), not positions - they must come out shaped exactly
+        like the block's own params entry for that knob (feedpak-spec S6.9.2
+        Values), never passed through unscaled."""
+        song=self._song([{'id':'a1','toneName':'Crunch','block':'Amp','param':'Amp_AT120_Gain',
+                           'points':[{'time':1,'value':60,'curve':'linear'},{'time':2,'value':90}]}])
+        tones=self._export(song)
+        self.assertEqual(tones['automation'],[{'rig':'oce-tone-lead-crunch','block':'amp','param':'gain',
+            'points':[{'t':1,'v':59/99,'curve':'linear','beat':2.0},{'t':2,'v':89/99,'beat':4.0}]}])
+        self.assertEqual(song['arrangements'][0]['tones']['automation'][0]['toneName'],'Crunch','live project kept the authored shape')
+
+    def test_field_lane_carries_boolean_points(self):
+        song=self._song([{'id':'a1','toneName':'Crunch','block':'Amp','field':'bypassed',
+                           'points':[{'time':0,'value':False},{'time':1,'value':True}]}])
+        tones=self._export(song)
+        self.assertEqual([pt['v'] for pt in tones['automation'][0]['points']],[False,True])
+
+    def test_unknown_param_and_unknown_block_are_dropped(self):
+        song=self._song([{'id':'bad-param','toneName':'Crunch','block':'Amp','param':'NotAKnob','points':[{'time':0,'value':.5}]},
+                          {'id':'bad-block','toneName':'Crunch','block':'Cabinet','param':'whatever','points':[{'time':0,'value':.5}]}])
+        tones=self._export(song)
+        self.assertNotIn('automation',tones)
+
+    def test_lane_naming_a_foreign_bound_tone_is_dropped(self):
+        song=self._song([{'id':'a1','toneName':'Crunch','block':'Amp','param':'Amp_AT120_Gain','points':[{'time':0,'value':.5}]}])
+        song['arrangements'][0]['tones']['base_rig']='external-rig'
+        tones=self._export(song)
+        self.assertNotIn('automation',tones)
+
+    def test_bad_or_malformed_lanes_are_silently_dropped_not_fatal(self):
+        song=self._song([{'id':'no-points','toneName':'Crunch','block':'Amp','param':'Amp_AT120_Gain','points':[]},
+                          {'id':'both','toneName':'Crunch','block':'Amp','param':'Amp_AT120_Gain','field':'mix','points':[{'time':0,'value':.5}]},
+                          {'id':'bad-field','toneName':'Crunch','block':'Amp','field':'notarealfield','points':[{'time':0,'value':.5}]},
+                          {'id':'missing-tone','toneName':'Nope','block':'Amp','param':'Amp_AT120_Gain','points':[{'time':0,'value':.5}]}])
+        tones=self._export(song)
+        self.assertNotIn('automation',tones)
+
+    def test_import_preserves_a_spec_shaped_automation_lane_verbatim_for_reexport(self):
+        """A lane already on the wire (another tool's, or our own from a
+        prior save) survives import->reexport unchanged, rather than being
+        silently dropped because OCE's editable model can't address it by
+        tone name (issue #34 review: "a pak's lanes load in spec shape,
+        normalizeProject keeps only lanes with a toneName... that drops
+        other tools' lanes... and OCE's own lanes after a reopen")."""
+        foreign=[{'rig':'some-other-tool-rig','block':'amp','param':'gain','points':[{'t':1,'v':0.5}]}]
+        source={'tones':{'base':'Crunch','changes':[],
+                          'definitions':{'Crunch':{'GearList':{'Amp':{'Key':'Amp_AT120'}}}},
+                          'automation':foreign}}
+        arranged=p._arrangement(source,{'id':'lead','name':'Lead','type':'guitar','tuning':[0]*6},0)
+        self.assertEqual(arranged['tones']['automation'],[])
+        self.assertEqual(arranged['tones']['_automationSource'],foreign)
+        song=project();song['arrangements'][0]=arranged
+        tones=self._export(song)
+        self.assertEqual(tones['automation'],foreign)
+        self.assertNotIn('_automationSource',tones)
+
+    def test_a_freshly_regenerated_lane_supersedes_the_passed_through_entry_for_the_same_control(self):
+        """The same (rig, block, control) triple from a prior save must not
+        appear twice once the editor's own lane for it is regenerated."""
+        song=self._song([{'id':'a1','toneName':'Crunch','block':'Amp','param':'Amp_AT120_Gain','points':[{'time':0,'value':60}]}])
+        stale=[{'rig':'oce-tone-lead-crunch','block':'amp','param':'gain','points':[{'t':0,'v':0.1}]},
+               {'rig':'some-other-tool-rig','block':'amp','param':'gain','points':[{'t':1,'v':0.5}]}]
+        song['arrangements'][0]['tones']['_automationSource']=stale
+        tones=self._export(song)
+        rigs=[lane['rig'] for lane in tones['automation']]
+        self.assertEqual(sorted(rigs),['oce-tone-lead-crunch','some-other-tool-rig'])
+        own=next(lane for lane in tones['automation'] if lane['rig']=='oce-tone-lead-crunch')
+        self.assertEqual(own['points'][0]['v'],59/99,'the freshly regenerated value, not the stale passthrough value')
+
+
 def original_png(width=16,height=16,color=(17,101,199)):
     def chunk(kind,payload):
         return struct.pack('>I',len(payload))+kind+payload+struct.pack('>I',zlib.crc32(kind+payload)&0xffffffff)
@@ -1076,6 +1228,19 @@ class PackIOTests(unittest.TestCase):
         self.assertNotIn('vocals',excluded)
         for options in ({'offset':-1},{'align':'unknown'},{'arrangement_ids':['missing']},{'arrangement_ids':[]}):
             with self.assertRaises(p.ProjectError):p.merge_projects(target,incoming,**options)
+    def test_merge_flags_a_beat_map_bar_count_mismatch_instead_of_silently_drifting(self):
+        # 'beats' alignment is one proportional stretch across the whole song: it only keeps
+        # every bar on the destination grid when source and destination agree on total bar
+        # count. A Guitar Pro tab transcribed with extra/missing bars (common wherever a real
+        # recording has rubato) must be flagged, not applied as if it were trustworthy - so the
+        # user tries "Align to the song audio" instead of assuming this default is correct.
+        target=project();target['beats']=[{'time':0,'measure':1},{'time':1,'measure':2},{'time':2,'measure':-1}]
+        incoming=project();incoming['beats']=[{'time':0,'measure':1},{'time':1,'measure':2},{'time':2,'measure':3},{'time':3,'measure':-1}]
+        result=p.merge_projects(target,incoming,['lead'],align='beats')
+        self.assertTrue(any('disagree on total length' in warning for warning in result['warnings']))
+        matched=p.merge_projects(target,copy.deepcopy(target),['lead'],align='beats')
+        self.assertFalse(any('disagree on total length' in warning for warning in matched['warnings']))
+
     def test_guitar_pro_3_4_5_and_all_tracks_extended_bass_keys_drums(self):
         try:import guitarpro
         except ImportError:self.skipTest('Installed PyGuitarPro unavailable')

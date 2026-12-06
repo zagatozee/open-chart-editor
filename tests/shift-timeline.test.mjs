@@ -12,6 +12,8 @@ function leadIn(){
  a.phrases=[{time:0,name:'COUNT'},{time:4,name:'verse'}];
  p.sections=[{name:'intro',start_time:0},{name:'verse',start_time:8}];
  p.vocals=[{id:'v1',time:5,length:1,lyric:'own'}];
+ a.tones.automation=[{id:'auto1',toneName:'Clean',block:'prepedal1',param:'position',
+   points:[{time:0,value:0,curve:'linear'},{time:2,value:1},{time:5,value:0.5}]}];
  return p;
 }
 
@@ -25,6 +27,7 @@ test('bar 3 to zero: content moves, lead-in beats drop, bars renumber, markers c
  assert.deepEqual(a.phrases.map(x=>[x.time,x.name]),[[0,'verse']]);
  assert.deepEqual(p.sections.map(x=>[x.start_time,x.name]),[[0,'intro'],[4,'verse']]);
  assert.equal(p.vocals[0].time,1);
+ assert.deepEqual(a.tones.automation[0].points.map(pt=>[pt.time,pt.value]),[[0,1],[1,0.5]]);
 });
 
 test('refuses to push notes before zero and leaves the project untouched',()=>{

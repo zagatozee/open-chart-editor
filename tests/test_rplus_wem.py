@@ -17,10 +17,29 @@ from fastapi.testclient import TestClient
 import pack_io
 import rplus_wem
 import routes
-from tests.test_rplus_local import project
+from tests.test_rplus_local import WEM, project
 
 
 class RPlusWemTests(unittest.TestCase):
+    def test_local_export_reuses_a_project_s_own_preview_stem_unchanged(self):
+        # No full_wem_token/preview_wem_token supplied (as when the Save As
+        # dialog's WEM pickers are left blank) and both stems are already real
+        # WEM bytes, so nothing needs FFmpeg/Wwise: the route should reuse each
+        # stem exactly, not silently ship the full mix again as the "preview".
+        chart = project()
+        preview = WEM + b'\x00' * 4
+        chart['_pack']['manifest']['stems'].append({'id': 'preview', 'file': 'audio/preview.wem'})
+        chart['_pack']['entries']['audio/preview.wem'] = base64.b64encode(preview).decode()
+        app = FastAPI()
+        routes.setup(app)
+        with TestClient(app) as client:
+            response = client.post(routes.PREFIX + '/export-rplus-local', json={'project': chart})
+        self.assertEqual(response.status_code, 200, response.text[:500])
+        with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+            self.assertEqual(archive.read('full.wem'), WEM)
+            self.assertEqual(archive.read('preview.wem'), preview)
+        app.state.open_chart_editor_scratch.cleanup()
+
     @unittest.skipUnless(shutil.which('ffmpeg') and rplus_wem.wwise_executable(),
                          'requires FFmpeg and a local Wwise install')
     def test_local_export_encodes_full_preview_and_keeps_thirty_tones(self):

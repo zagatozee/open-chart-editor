@@ -509,11 +509,14 @@ def load_rplus_folder(entries):
             for key in ('vocals', '_vocalXml'):
                 project[key] = copy.deepcopy(vocals.get(key, [] if key == 'vocals' else ''))
     audio = [n for n in entries if '/' not in n and PurePosixPath(n).suffix.lower() in ('.wem', '.ogg', '.mp3', '.wav') and 'preview' not in n.lower()]
+    preview_audio = [n for n in entries if '/' not in n and PurePosixPath(n).suffix.lower() in ('.wem', '.ogg', '.mp3', '.wav') and 'preview' in n.lower()]
     stems = []
     if audio:
-        stems = [{'id': 'full', 'file': 'audio.wem' if 'audio.wem' in audio else max(audio, key=lambda n: len(entries[n])), 'default': True, 'name': 'Full mix'}]
+        stems.append({'id': 'full', 'file': 'audio.wem' if 'audio.wem' in audio else max(audio, key=lambda n: len(entries[n])), 'default': True, 'name': 'Full mix'})
     else:
         warnings.append('This R+ folder has no audio.wem; select the song audio to play along')
+    if preview_audio:
+        stems.append({'id': 'preview', 'file': 'preview.wem' if 'preview.wem' in preview_audio else max(preview_audio, key=lambda n: len(entries[n])), 'name': 'Preview'})
     project['_pack'] = {'manifest': {'stems': stems},
                         'entries': {n: base64.b64encode(d).decode('ascii') for n, d in entries.items()}}
     project['_import'] = {'format': 'rplus-folder', 'songId': grid[2].findtext('songId', ''), 'grid': grid[0],

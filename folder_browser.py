@@ -100,8 +100,22 @@ def _names(directory):
     return out
 
 
+def _is_offline_library_manifest(directory):
+    """True for the R+ CDLC enabler's own per-song manifest.json shape (written
+    e.g. by prepare_legacy_dlc.py): {schema:1, path_base:'manifest_directory',
+    songs:[...]}. This collides on filename with FeedPak's manifest.json, but
+    its content is real R+-native chart XML, not a FeedPak package."""
+    try:
+        data = json.loads((directory / 'manifest.json').read_text(encoding='utf-8-sig'))
+    except (OSError, ValueError):
+        return False
+    return isinstance(data, dict) and data.get('schema') == 1 and data.get('path_base') == 'manifest_directory' and isinstance(data.get('songs'), list)
+
+
 def detect_format(directory, names):
     lowered = {name.lower() for name, is_dir in names if not is_dir}
+    if 'manifest.json' in lowered and _is_offline_library_manifest(directory):
+        return 'rplus'
     if 'manifest.json' in lowered or 'source-manifest.json' in lowered or 'manifest.yaml' in lowered or 'manifest.yml' in lowered:
         return 'feedpak'
     if any(rplus_io.CHART_NAME.fullmatch(name) for name, is_dir in names if not is_dir) or \

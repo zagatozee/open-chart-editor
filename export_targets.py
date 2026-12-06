@@ -161,6 +161,21 @@ def source_audio(project, supplied=None):
     return PurePosixPath(path).name, _asset_bytes(value,'Original source audio')
 
 
+def owned_preview_audio(project):
+    """The project's own preview-mix stem, if one was loaded (e.g. an R+
+    folder's preview.wem) - None rather than raising, since callers treat
+    "no owned preview" as just another reason to build one instead."""
+    pack = project.get('_pack', {})
+    stem = next((s for s in pack.get('manifest', {}).get('stems', []) if s.get('id')=='preview'),None)
+    if stem is None:
+        return None
+    path = _safe_path(stem.get('file'))
+    value = pack.get('entries', {}).get(path)
+    if value is None:
+        return None
+    return PurePosixPath(path).name, _asset_bytes(value,'Original preview audio')
+
+
 def _pcm_wav(data):
     try:
         with wave.open(io.BytesIO(data),'rb') as audio:
@@ -482,6 +497,78 @@ def _load_charter_folder(entries, metadata, rscp_name):
     return pack_io.validate_project(project)
 
 
+_GUID_RE = re.compile(r'[0-9a-fA-F-]{36}')
+
+
+def _zero_chart_offset(data):
+    """prepare_legacy_dlc.py's extracted audio carries no lead-in silence
+    (confirmed across the real legacy-library corpus: 235/256 songs have
+    their full.wem duration within 2s of the chart's raw, un-shifted
+    songLength - the handful of outliers are presumably individually odd
+    source audio, not a sign the rule is wrong), unlike the small per-song
+    trim value real R+ downloads' <offset> represents, where the bundled
+    audio actually excludes just that offset. Applying rplus_io's normal
+    R+ offset-shift here would misalign every note by the original 2014
+    game's fixed ~10s count-in silence, which this audio never had - so it
+    is zeroed before the shared R+ loader ever sees it. The carried-over
+    lyrics file (<trueVocals>) has the exact same stale offset and needs
+    the same treatment - this helper works on either root element."""
+    root = ET.fromstring(pack_io._xml_input(data))
+    element = root.find('offset')
+    if element is not None:
+        element.text = '0.000'
+    return ET.tostring(root, encoding='utf-8', xml_declaration=True)
+
+
+def _offline_library_entries(metadata, entries):
+    """Adapt the R+ CDLC enabler's own per-song manifest.json shape (written e.g.
+    by prepare_legacy_dlc.py: {schema:1, path_base:'manifest_directory', songs:[...]})
+    into a synthetic R+-folder entries dict - same chart XML bytes, aliased under
+    the Official_<Role><n>_<guid>_v<rev>.xml naming rplus_io.load_rplus_folder
+    expects - so that existing, already-tested loader handles it unchanged rather
+    than falling through to the generic legacy-XML path, which rejects these
+    charts' real R+-native XML version."""
+    if not (metadata.get('schema') == 1 and metadata.get('path_base') == 'manifest_directory' and isinstance(metadata.get('songs'), list)):
+        return None
+    songs = metadata['songs']
+    if len(songs) != 1 or not isinstance(songs[0], dict):
+        raise pack_io.ProjectError('Offline library manifest.json must list exactly one song')
+    song = songs[0]
+    arrangements = song.get('arrangements')
+    if not isinstance(arrangements, list) or not arrangements:
+        raise pack_io.ProjectError('Offline library manifest.json has no arrangements')
+    aliased = {}
+    role_seen = {}
+    for arr in arrangements:
+        if not isinstance(arr, dict):
+            raise pack_io.ProjectError('Offline library arrangement entry must be an object')
+        chart_id, role, chart, revision = arr.get('id'), arr.get('role'), arr.get('chart'), arr.get('revision', 1)
+        if not (isinstance(chart_id, str) and _GUID_RE.fullmatch(chart_id)):
+            raise pack_io.ProjectError('Offline library arrangement id must be a GUID')
+        if not isinstance(role, str) or not role.isalpha():
+            raise pack_io.ProjectError('Offline library arrangement role must be a plain alphabetic word')
+        if not isinstance(chart, str) or chart not in entries:
+            raise pack_io.ProjectError('Offline library arrangement chart file is missing: ' + str(chart))
+        if not (isinstance(revision, int) and revision > 0):
+            raise pack_io.ProjectError('Offline library arrangement revision must be a positive integer')
+        occurrence = role_seen.get(role.lower(), 0) + 1
+        role_seen[role.lower()] = occurrence
+        number = '' if occurrence == 1 else str(occurrence)
+        aliased[f'Official_{role}{number}_{chart_id}_v{revision}.xml'] = _zero_chart_offset(entries[chart])
+    lyrics = song.get('lyrics')
+    if isinstance(lyrics, str) and lyrics in entries:
+        aliased['lyrics_' + PurePosixPath(lyrics).name] = _zero_chart_offset(entries[lyrics])
+    art = song.get('art')
+    if isinstance(art, str) and art in entries:
+        aliased['album_art' + PurePosixPath(art).suffix] = entries[art]
+    for name, content in entries.items():
+        if name in ('manifest.json',) or PurePosixPath(name).suffix.lower() == '.psarc':
+            continue
+        if re.fullmatch(r'tone_[0-9a-fA-F-]{36}\.json', name) or PurePosixPath(name).suffix.lower() in ('.wem', '.ogg', '.mp3', '.wav'):
+            aliased.setdefault(name, content)
+    return aliased
+
+
 def load_folder_archive(data):
     """Only explicit user-selected folder transports enter this adapter."""
     tree=entry_tree_from_zip(data);entries=tree.entries
@@ -524,6 +611,8 @@ def load_folder_archive(data):
         return pack_io.validate_project(json.loads(entries[master].decode('utf-8-sig')))
     gpa=_gpa_song(entries)
     if gpa:return gpa
+    offline=_offline_library_entries(metadata,entries)
+    if offline is not None:return rplus_io.load_rplus_folder(offline)
     if rplus_io.is_rplus_folder(entries):return rplus_io.load_rplus_folder(entries)
     # A declared typed manifest always enters its strict reader. Malformed YAML
     # is never reinterpreted as legacy loose XML.
