@@ -126,6 +126,40 @@ class ReadTests(unittest.TestCase):
         self.assertNotIn('cover', project)
         self.assertFalse(any('album_art' in w for w in project['import_warnings']))
 
+    def test_offline_library_manifest_folder_loads_via_the_same_rplus_reader(self):
+        # Mirrors prepare_legacy_dlc.py's own output shape (i:\Dev\R Plus CDLC):
+        # plain chart filenames and its own manifest.json, not the real R+
+        # download naming - the chart XML content is still genuine R+-native.
+        entries = {
+            'lead-0.xml': chart('Lead', 'Guitar', LEAD_BODY),
+            'lead-1.xml': chart('Lead', 'Guitar', LEAD_BODY),
+            'rhythm-2.xml': chart('Rhythm', 'Guitar', LEAD_BODY),
+            'vocals.xml': LYRICS,
+            'tone_t1.json': b'{"toneId": "t1"}', 'album-art.jpg': b'\xff\xd8 not really a jpeg',
+            'full.wem': b'RIFF\x00\x00\x00\x00WAVEfmt \x10\x00\x00\x00\xff\xff' + b'\x00' * 32,
+            'manifest.json': json.dumps({'schema': 1, 'path_base': 'manifest_directory', 'songs': [{
+                'id': SONG, 'title': 'Test Song', 'artist': 'Nobody', 'album': 'Demo', 'year': 2024,
+                'art': 'album-art.jpg', 'full_wem': 'full.wem', 'lyrics': 'vocals.xml',
+                'arrangements': [
+                    {'id': LEAD, 'role': 'Lead', 'chart': 'lead-0.xml', 'revision': 1},
+                    {'id': STRUM, 'role': 'Lead', 'chart': 'lead-1.xml', 'revision': 1},
+                    {'id': KEYS, 'role': 'Rhythm', 'chart': 'rhythm-2.xml', 'revision': 1},
+                ]}]}).encode(),
+        }
+        self.assertFalse(r.is_rplus_folder(entries))
+        project = e.load_folder_archive(as_zip(entries))
+        self.assertEqual((project['title'], project['artist']), ('Test Song', 'Nobody'))
+        names = sorted(a['name'] for a in project['arrangements'])
+        self.assertEqual(names, ['Lead', 'Lead 2', 'Rhythm'])
+        self.assertEqual([v['text'] for v in project['vocals']], ['Hel-', 'lo'])
+        self.assertEqual(project['_pack']['manifest']['stems'][0]['file'], 'full.wem')
+
+    def test_offline_library_manifest_with_malformed_arrangements_raises(self):
+        entries = {'manifest.json': json.dumps({'schema': 1, 'path_base': 'manifest_directory',
+                                                  'songs': [{'id': SONG, 'arrangements': []}]}).encode()}
+        with self.assertRaisesRegex(p.ProjectError, 'no arrangements'):
+            e.load_folder_archive(as_zip(entries))
+
     def test_arrangement_and_lyrics_offsets_shift_their_timelines_earlier(self):
         lyrics = LYRICS.replace(b'<trueVocals>', b'<trueVocals><offset>0.500</offset>')
         project = open_folder(**{f'lyrics_{SONG}_en_v0.xml': lyrics})
