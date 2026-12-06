@@ -7,7 +7,7 @@ export function readPreferences(storage){
  try{
   const store=storage||globalThis.localStorage,raw=store.getItem(KEY)??store.getItem(OLD_KEY);if(!raw||raw.length>65536)return{};
   const value=JSON.parse(raw);if(!value||typeof value!=='object'||Array.isArray(value))return{};
-  const result={inspectorVisible:value.inspectorVisible!==false,inspectorWidth:number(value.inspectorWidth,200,2000,280),bottomHeight:number(value.bottomHeight,100,1200,155),zoom:number(value.zoom,25,400,110),snap:[0,1,2,3,4,6,8].includes(value.snap)?value.snap:4,fretConvention:value.fretConvention==='physical'?'physical':'relative',invertStrings:value.invertStrings===true,validationProfile:value.validationProfile==='workshop'?'oce':['feedpak','cdlc','oce'].includes(value.validationProfile)?value.validationProfile:'feedpak',speed:number(value.speed,.25,2,1),pitch:number(value.pitch,-24,24,0)};
+  const result={inspectorVisible:value.inspectorVisible!==false,inspectorWidth:number(value.inspectorWidth,200,2000,280),bottomHeight:number(value.bottomHeight,100,1200,155),zoom:number(value.zoom,25,400,110),snap:[0,1,2,3,4,6,8].includes(value.snap)?value.snap:4,fretConvention:value.fretConvention==='physical'?'physical':'relative',invertStrings:value.invertStrings===true,validationProfile:value.validationProfile==='workshop'?'oce':['feedpak','cdlc','oce','rplus'].includes(value.validationProfile)?value.validationProfile:'feedpak',speed:number(value.speed,.25,2,1),pitch:number(value.pitch,-24,24,0)};
   result.shadeHands=value.shadeHands===true;
   result.pianoPalette=pianoPaletteId(value.pianoPalette);
   result.staveTheme=value.staveTheme==='light'?'light':'dark';

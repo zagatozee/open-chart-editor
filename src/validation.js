@@ -39,6 +39,7 @@ export function findChartIssues(project, options = {}) {
   if (typeof options === 'string') options = {target: options};
   const target = options.target ?? 'feedpak';
   const stock = target === 'cdlc' || target === 'xml' || target === 'rs2014_sources';
+  const rplus = target === 'rplus';
   const epsilon = finite(options.epsilon) && options.epsilon >= 0 ? options.epsilon : 0.001;
   // Chart XML stores times to the millisecond; a linked note and its target can each round by half of that.
   const linkTolerance = Math.max(epsilon, 0.002);
@@ -149,7 +150,7 @@ export function findChartIssues(project, options = {}) {
       if (stock && anchor?.fret + (a.capo || 0) > maxFret) emit('anchor.capoRange', 'Anchor exceeds the physical fret range with this capo.', {item: anchor, path});
       if (index && finite(timeOf(anchor)) && timeOf(anchor) === timeOf(list(a.anchors)[index - 1])) emit('anchor.duplicate', 'Two anchors start at the same time.', {item: anchor, path});
     }
-    const inspectNotes = (notes, chords, path, {start = 0, end = duration, anchorRows = anchors} = {}) => {
+    const inspectNotes = (notes, chords, path, {start = 0, end = duration, anchorRows = anchors, rplusChords = false} = {}) => {
       const orderedAnchors=list(anchorRows).filter(anchor=>finite(timeOf(anchor))).slice().sort((a,b)=>timeOf(a)-timeOf(b));
       const anchorAt=time=>{if(!finite(time))return undefined;let lo=0,hi=orderedAnchors.length;while(lo<hi){const mid=(lo+hi)>>>1;if(timeOf(orderedAnchors[mid])<=time+epsilon)lo=mid+1;else hi=mid;}return orderedAnchors[lo-1];};
       const events = [];
@@ -216,6 +217,31 @@ export function findChartIssues(project, options = {}) {
           if (isFretted) lanes.add(lane);
           if (finite(timeOf(note)) && finite(time) && Math.abs(timeOf(note) - time) > epsilon) emit('chord.memberTime', 'Chord member starts at a different time from its chord.', {item: note, path: location});
           if (isFretted && Number.isInteger(ref) && templates[ref]?.frets?.[lane] !== undefined && templates[ref].frets[lane] !== fretOf(note)) emit('chord.fretMismatch', 'Chord member fret differs from the referenced template.', {item: note, path: location, time});
+          if (rplusChords && isFretted && finite(fretOf(note)) && fretOf(note) > 0) {
+            const finger = getTechnique(note, 'left_hand', 'leftHand');
+            if (!Number.isInteger(finger) || finger < 0) emit('rplus.chordFingering', 'A fretted chord note needs a fretting-hand finger assigned before R+ export.', {item: note, path: `${location}.notes[${memberIndex}]`, time});
+          }
+        }
+      }
+      if (rplusChords && isFretted) {
+        // R+'s own admission rejects a chord that re-strikes a string within 10ms
+        // of that string's previous sustain end (observed live on a real export);
+        // mirrors pack_io/rplus_local.py's _admission() restrike check.
+        const previousByString = new Map();
+        const ordered = list(chords).map((chord, index) => ({chord, index})).filter(row => ownObject(row.chord)).sort((x, y) => (timeOf(x.chord) ?? 0) - (timeOf(y.chord) ?? 0));
+        for (const {chord, index} of ordered) {
+          const time = timeOf(chord), ref = chordId(chord);
+          if (!finite(time)) continue;
+          const location = `${path}.chords[${index}]`;
+          const members = list(chord?.notes);
+          const realized = members.length ? members : list(templates[ref]?.frets).flatMap((fret, lane) => fret >= 0 ? [{string: lane, sustain: sustainOf(chord)}] : []);
+          for (const note of realized) {
+            const lane = stringOf(note);
+            const endpoint = previousByString.get(lane);
+            if (finite(endpoint) && time - endpoint >= -epsilon && time - endpoint <= 0.010 + epsilon) emit('rplus.chordRestrike', `Chord re-strikes string ${lane + 1} within 10ms of its previous sustain end; review the authored duration.`, {item: chord, path: location, time});
+            const sustain = finite(sustainOf(note)) ? sustainOf(note) : sustainOf(chord);
+            previousByString.set(lane, time + (finite(sustain) ? sustain : 0));
+          }
         }
       }
       const byLane = new Map();
@@ -237,7 +263,7 @@ export function findChartIssues(project, options = {}) {
         }
       }
     };
-    inspectNotes(a.notes, a.chords, basePath);
+    inspectNotes(a.notes, a.chords, basePath, {rplusChords: rplus});
     for (const [index, shape] of list(a.handshapes).entries()) {
       const path = `${basePath}.handshapes[${index}]`, start = timeOf(shape), end = shape?.end_time ?? shape?.endTime;
       checkTime(shape, path);
@@ -250,11 +276,28 @@ export function findChartIssues(project, options = {}) {
     // Empty phrases (count-in, outro) have nothing to play, so they need no anchor.
     const eventTimes = [...list(a.notes), ...list(a.chords)].map(timeOf).filter(finite);
     const phraseStarts = phrases.map(timeOf);
+    // R+ caps a phrase at 256 pitches (standalone notes + every pitch in its chords);
+    // mirrors pack_io/rplus_local.py's _admission() phrase cap, which a real
+    // multi-minute part can genuinely exceed (observed live during export).
+    const pitchesBetween = (windowStart, windowEnd) => {
+      const notesInWindow = list(a.notes).filter(n => finite(timeOf(n)) && timeOf(n) >= windowStart - epsilon && timeOf(n) < windowEnd - epsilon).length;
+      const chordPitches = list(a.chords).filter(c => finite(timeOf(c)) && timeOf(c) >= windowStart - epsilon && timeOf(c) < windowEnd - epsilon)
+        .reduce((sum, c) => sum + (list(c?.notes).length || list(templates[chordId(c)]?.frets).filter(fret => fret >= 0).length), 0);
+      return {notesInWindow, chordPitches, pitches: notesInWindow + chordPitches};
+    };
+    if (rplus && isFretted && !phrases.length) {
+      const {notesInWindow, chordPitches, pitches} = pitchesBetween(0, duration);
+      if (pitches > 256) emit('rplus.phraseCapacity', `This part has ${pitches} pitches (${notesInWindow} standalone notes, ${chordPitches} chord pitches) with no phrase markers; R+ needs at least one phrase and caps each at 256 - add phrase markers to split it.`, {path: basePath});
+    }
     for (const [index, phrase] of phrases.entries()) {
       const path = `${basePath}.phrases[${index}]`, start = checkTime(phrase, path), end = phrase?.end_time ?? phrase?.endTime;
       const until = phraseStarts.slice(index + 1).find(t => finite(t) && t > start) ?? (finite(end) ? end : Infinity);
       const played = eventTimes.some(t => t >= start - epsilon && t < until - epsilon);
       if (isFretted && played && finite(start) && !anchors.some(anchor => finite(timeOf(anchor)) && Math.abs(timeOf(anchor) - start) <= epsilon)) emit('phrase.anchor', 'Phrase needs an anchor at its start.', {item: phrase, path, time: start, severity: 'warning'});
+      if (rplus && isFretted && finite(start)) {
+        const {notesInWindow, chordPitches, pitches} = pitchesBetween(start, Number.isFinite(until) ? until : duration);
+        if (pitches > 256) emit('rplus.phraseCapacity', `Phrase has ${pitches} pitches (${notesInWindow} standalone notes, ${chordPitches} chord pitches); R+ caps a phrase at 256 - split at an authored beat.`, {item: phrase, path, time: start});
+      }
       if (end !== undefined && (!finite(end) || !finite(start) || end <= start)) emit('phrase.interval', 'Phrase end must be after its start.', {item: phrase, path});
       if (finite(end) && finite(duration) && end > duration + epsilon) emit('phrase.afterSong', 'Phrase extends beyond the song.', {item: phrase, path});
       if (!has(phrase, 'levels')) continue; // plain editor markers have no DD ladder
