@@ -151,3 +151,34 @@ beats, duration 367.115s matching the real audio almost exactly).
   definition; review/replace before use), and a new arrangement entry in
   `manifest.json` (role `Keys`, `conversion_state` names exactly what was
   tried and rejected, so this doesn't read as silently authoritative).
+
+**Correction, same day:** the above anchor (`offset=0`, i.e. "line up
+the two beat maps' own starting points") was wrong in practice - the
+user's ear-check caught it immediately ("not even close to in sync")
+and supplied the real anchor: the piano's first audible note falls on
+beat 1 of **measure 7** in the destination's own beat map. Checking the
+GPX source confirmed its first note (time 14.167s) falls on *its own*
+measure 5 - a different bar count from the destination at that point in
+the song, consistent with the 1.44% quarter-span disagreement noted
+above, not just a rounding slip.
+
+Fix: instead of anchoring source quarter-0 to destination quarter-0
+(via `offset=0`), solved for the `offset` seconds value (destination
+time) that makes `align='beats'`'s proportional warp map the piano's
+first real note exactly onto the destination's measure-7 time
+(27.752s) - `offset≈13.9467`. The rest of the song still follows the
+same one-continuous-stretch warp from that corrected anchor; this is
+`pack_io.merge_projects`'s existing `offset` parameter used as designed,
+not a new code path. No code changes were required - this was solely a
+re-run of the existing merge with a better-chosen `offset`. Re-exported
+`keys-5.xml` and `tone_198d7447-4e64-4a7b-b1c0-b5eda1e6983b.json`
+(same arrangement/tone IDs, content replaced) and updated
+`manifest.json`'s `conversion_state` and `keyboardRange` (45 -> 54, the
+real min/max pitch range widened once the correct portion of the GPX
+timeline is in play).
+
+Process note for next time: before trusting a `align='beats'`
+start-of-song anchor on an import with a known bar-count mismatch,
+get (or do) an ear-check for one unambiguous landmark note first - the
+quarter-span-disagreement warning only says *that* the maps disagree,
+not *where* in the destination the source's content actually starts.
