@@ -500,6 +500,32 @@ class RPlusLocalTests(unittest.TestCase):
         self.assertEqual(int(chart.findtext('keyLower')), 48 - 20)
         self.assertEqual(int(chart.findtext('keyUpper')), 72 - 20)
 
+    def test_keyboard_chart_splits_a_long_part_into_multiple_phrases(self):
+        # A single phrase covering the whole song only holds up to the 256-note
+        # admission cap; a real multi-minute piano part needs more than that
+        # (confirmed exporting a real Guitar Pro piano transcription of Bohemian
+        # Rhapsody, which has 2098 note voices across its ~6 minutes).
+        source = project()
+        keys_tone = {'T0': {'Key': 'SourceKeys', 'Name': 'Default', 'Volume': -12,
+                             'GearList': {'Amp': {'Key': 'Amp_TW26', 'Type': 'Amps', 'KnobValues': {}, 'Bypass': False}}}}
+        source['duration'] = 300
+        notes = [{'id': f'n{i}', 'time': i * 0.5, 'pitch': 60, 'sustain': .1, 'hand': 'rh', 'techniques': {}} for i in range(500)]
+        source['arrangements'] = [{'id': 'piano', 'name': 'Piano', 'type': 'keys', 'role': 'keys',
+            'notes': notes, 'chords': [], 'chord_templates': [], 'anchors': [], 'handshapes': [],
+            'phrases': [{'time': 0, 'name': 'P'}], 'tones': {'base': 'T0', 'changes': [], 'definitions': keys_tone}}]
+        tree, _ = export_targets.rplus_local_folder(source, full_wem=WEM, preview_wem=WEM)
+        manifest = json.loads(tree.entries['manifest.json'])
+        chart = ET.fromstring(tree.entries[manifest['songs'][0]['arrangements'][0]['chart']])
+        self.assertEqual(len(chart.findall('./levels/level/notes/note')), 500)
+        iterations = chart.findall('./phraseIterations/phraseIteration')
+        self.assertGreater(len(iterations), 1)
+        times = [float(it.get('time')) for it in iterations]
+        self.assertEqual(times[0], 0.0)
+        self.assertEqual(times, sorted(times))
+        self.assertEqual(len(times), len(set(times)))
+        for start, end in zip(times, times[1:] + [source['duration']]):
+            self.assertLessEqual(sum(start <= n['time'] < end for n in notes), 256)
+
     def test_stock_rocksmith_xml_still_rejects_keys(self):
         source = project()
         source['arrangements'] = [{'id': 'piano', 'name': 'Piano', 'type': 'keys', 'role': 'keys',

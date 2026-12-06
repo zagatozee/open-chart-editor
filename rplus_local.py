@@ -680,8 +680,20 @@ def _keyboard_chart(project, arr, song_id, arrangement_id, rows):
         element = ET.SubElement(root, tag, count=str(len(items)))
         element.extend(items)
         return element
-    container('phrases', [ET.Element('phrase', name='main', maxDifficulty='0')])
-    container('phraseIterations', [ET.Element('phraseIteration', time='0', phraseId='0', variation='')])
+    # One phrase covering the whole song only holds up to _keyboard_admission's
+    # 256-note phrase cap; a real multi-minute part needs splitting. 200 keeps a
+    # safety margin and matches the real reference archive's much smaller typical
+    # phrase sizes, so this never produces an oversized phrase by construction.
+    phrase_starts = [0.0]
+    count = 0
+    for time, *_ in notes:
+        if count >= 200 and time > phrase_starts[-1]:
+            phrase_starts.append(time)
+            count = 0
+        count += 1
+    container('phrases', [ET.Element('phrase', name=f'p{i}', maxDifficulty='0') for i in range(len(phrase_starts))])
+    container('phraseIterations', [ET.Element('phraseIteration', time=f'{t:.3f}', phraseId=str(i), variation='')
+                                    for i, t in enumerate(phrase_starts)])
     container('phraseProperties', [])
     container('chordTemplates', [])
     def _ebeat(index, b):
