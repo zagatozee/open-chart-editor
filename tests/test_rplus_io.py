@@ -167,10 +167,16 @@ class ReadTests(unittest.TestCase):
         # applied here - the raw, un-shifted times are the correct ones for
         # this folder shape, unlike a genuine R+ download (see the sibling
         # test_arrangement_and_lyrics_offsets_shift_their_timelines_earlier).
+        # The lyrics file (<trueVocals>) carries the same stale offset and
+        # must be spared the shift too - real Bohemian Rhapsody data showed
+        # its lyrics drifting even after the chart fix landed.
+        lyrics = LYRICS.replace(b'<trueVocals>', b'<trueVocals><offset>-10.000</offset>')
         entries = {
             'lead-0.xml': chart('Lead', 'Guitar', LEAD_BODY),
+            'vocals.xml': lyrics,
             'manifest.json': json.dumps({'schema': 1, 'path_base': 'manifest_directory', 'songs': [{
                 'id': SONG, 'title': 'Test Song', 'artist': 'Nobody', 'album': 'Demo', 'year': 2024,
+                'lyrics': 'vocals.xml',
                 'arrangements': [{'id': LEAD, 'role': 'Lead', 'chart': 'lead-0.xml', 'revision': 1}],
             }]}).encode(),
         }
@@ -178,6 +184,7 @@ class ReadTests(unittest.TestCase):
         lead = next(a for a in project['arrangements'] if a['name'] == 'Lead')
         self.assertEqual([n['time'] for n in lead['notes']], [2.0, 2.5])
         self.assertAlmostEqual(project['beats'][0]['time'], 0.0)
+        self.assertEqual([v['time'] for v in project['vocals']], [2.0, 2.5])
 
     def test_arrangement_and_lyrics_offsets_shift_their_timelines_earlier(self):
         lyrics = LYRICS.replace(b'<trueVocals>', b'<trueVocals><offset>0.500</offset>')

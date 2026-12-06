@@ -1228,6 +1228,19 @@ class PackIOTests(unittest.TestCase):
         self.assertNotIn('vocals',excluded)
         for options in ({'offset':-1},{'align':'unknown'},{'arrangement_ids':['missing']},{'arrangement_ids':[]}):
             with self.assertRaises(p.ProjectError):p.merge_projects(target,incoming,**options)
+    def test_merge_flags_a_beat_map_bar_count_mismatch_instead_of_silently_drifting(self):
+        # 'beats' alignment is one proportional stretch across the whole song: it only keeps
+        # every bar on the destination grid when source and destination agree on total bar
+        # count. A Guitar Pro tab transcribed with extra/missing bars (common wherever a real
+        # recording has rubato) must be flagged, not applied as if it were trustworthy - so the
+        # user tries "Align to the song audio" instead of assuming this default is correct.
+        target=project();target['beats']=[{'time':0,'measure':1},{'time':1,'measure':2},{'time':2,'measure':-1}]
+        incoming=project();incoming['beats']=[{'time':0,'measure':1},{'time':1,'measure':2},{'time':2,'measure':3},{'time':3,'measure':-1}]
+        result=p.merge_projects(target,incoming,['lead'],align='beats')
+        self.assertTrue(any('disagree on total length' in warning for warning in result['warnings']))
+        matched=p.merge_projects(target,copy.deepcopy(target),['lead'],align='beats')
+        self.assertFalse(any('disagree on total length' in warning for warning in matched['warnings']))
+
     def test_guitar_pro_3_4_5_and_all_tracks_extended_bass_keys_drums(self):
         try:import guitarpro
         except ImportError:self.skipTest('Installed PyGuitarPro unavailable')

@@ -495,7 +495,9 @@ def _zero_chart_offset(data):
     audio actually excludes just that offset. Applying rplus_io's normal
     R+ offset-shift here would misalign every note by the original 2014
     game's fixed ~10s count-in silence, which this audio never had - so it
-    is zeroed before the shared R+ loader ever sees it."""
+    is zeroed before the shared R+ loader ever sees it. The carried-over
+    lyrics file (<trueVocals>) has the exact same stale offset and needs
+    the same treatment - this helper works on either root element."""
     root = ET.fromstring(pack_io._xml_input(data))
     element = root.find('offset')
     if element is not None:
@@ -540,7 +542,7 @@ def _offline_library_entries(metadata, entries):
         aliased[f'Official_{role}{number}_{chart_id}_v{revision}.xml'] = _zero_chart_offset(entries[chart])
     lyrics = song.get('lyrics')
     if isinstance(lyrics, str) and lyrics in entries:
-        aliased['lyrics_' + PurePosixPath(lyrics).name] = entries[lyrics]
+        aliased['lyrics_' + PurePosixPath(lyrics).name] = _zero_chart_offset(entries[lyrics])
     art = song.get('art')
     if isinstance(art, str) and art in entries:
         aliased['album_art' + PurePosixPath(art).suffix] = entries[art]

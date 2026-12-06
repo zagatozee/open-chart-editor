@@ -4561,8 +4561,19 @@ def merge_projects(target,incoming,arrangement_ids=None,align='time',offset=0,in
     def interpolate(value,source,destination):
         index=max(0,min(len(source)-2,bisect.bisect_right(source,value)-1))
         return destination[index]+(value-source[index])/(source[index+1]-source[index])*(destination[index+1]-destination[index])
+    beat_mismatch_warning=None
     if align=='beats':
         source_times,source_quarters=grid(incoming);target_times,target_quarters=grid(target)
+        # A single end-to-end proportional stretch (this alignment's whole method) only
+        # keeps every bar on the destination grid if source and destination agree on
+        # total bar/beat count; a tab transcribed with a different number of bars (common
+        # wherever a song has rubato or ambiguous meter) will stay off, worse the more the
+        # counts disagree, even though this stretch is applied exactly as intended.
+        source_span=source_quarters[-1]-source_quarters[0];target_span=target_quarters[-1]-target_quarters[0]
+        if source_span>0 and abs(source_span-target_span)/target_span>0.02:
+            beat_mismatch_warning=(f'Source and destination beat maps disagree on total length ({source_span:.1f} vs {target_span:.1f} quarter notes) - '
+                                    'a single proportional stretch cannot keep every bar aligned. Compare this against "Auto-align to the song audio" '
+                                    'and pick whichever one actually lines up, rather than trusting this option by default.')
         # Anchor source time zero at the chosen destination position BEFORE
         # following its tempo map. Adding seconds after the warp shifts later
         # tempo boundaries and puts notes off the existing destination beats.
@@ -4640,7 +4651,7 @@ def merge_projects(target,incoming,arrangement_ids=None,align='time',offset=0,in
         source_snapshot['_assetReferences']=asset_references
     add_member(snapshot,_json(source_snapshot))
     merged.setdefault('_imports',[]).append({'id':namespace,'snapshot':snapshot,'sourceManifest':copy.deepcopy(source_pack.get('manifest',{})),'alignment':align,'offset':offset,'barOffset':bar_offset})
-    warnings=[]
+    warnings=[beat_mismatch_warning] if beat_mismatch_warning else []
     def note_time(note):
         original=note.get('time',0);sustain=note.get('sustain',0)
         note['time']=warp(original);note['sustain']=max(0,round(warp(original+sustain)-warp(original),9))
