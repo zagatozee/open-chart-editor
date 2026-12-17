@@ -2646,7 +2646,25 @@ let history=new History(demoProject()),arrangementId=history.project.arrangement
   // horizontal gesture in every view; fretted charts pan with a plain wheel.
   if(e.shiftKey||(['guitar','bass'].includes(arrangement().type)&&Math.abs(dy)>Math.abs(dx))){e.preventDefault();scroll.scrollLeft+=Math.abs(dx)>Math.abs(dy)?dx:dy;}
  },{passive:false,signal:abort.signal});
- on(scroll,'scroll',()=>{rememberScroll();draw();});on(canvas,'dblclick',safe(e=>{const {x,y}=pointerPoint(e);focusBandAt(y);const g=geometry();if(x>=g.left&&y>=g.top&&y<g.top+g.lanes.length*g.row){cursor=quantize(timeOf(x));lane=laneOf(y);insertNote();}}));
+ on(scroll,'scroll',()=>{rememberScroll();draw();});
+ // Double-click on anything editable jumps straight to its properties and focuses
+ // the field you'd most likely want to change, instead of opening a modal. Empty
+ // space keeps its documented behavior of entering a note there.
+ const focusInspectorField=selector=>requestAnimationFrame(()=>{const field=typeof selector==='string'?$(selector):root.querySelector(selector);field?.focus();field?.select?.();});
+ on(canvas,'dblclick',safe(e=>{
+  const {x,y}=pointerPoint(e);focusBandAt(y);const g=geometry();
+  if(view==='tab'&&markerKindAt(y)){
+   const kind=markerKindAt(y),list=markerList(kind),timeKey=kind==='sections'?'start_time':'time',item=[...list].sort((a,b)=>a[timeKey]-b[timeKey]).findLast(item=>item[timeKey]<=timeOf(x));
+   if(item){markerSelection={kind,index:list.indexOf(item)};selection.clear();selectionRange=null;inspector='properties';inspectorVisible=true;applyLayout();cursor=item[timeKey];renderInspector();draw();updateClock();focusInspectorField(kind==='anchors'?'marker-fret':'marker-name');return;}
+  }
+  if(view==='tab'&&Math.abs(y-(g.top+g.lanes.length*g.row+15))<=15){
+   const body=arrangement().handshapes.findLastIndex(h=>x>=xOf(h.start_time)&&x<xOf(h.end_time));
+   if(body>=0){selectedZoneIndex=body;inspector='chords';inspectorVisible=true;applyLayout();renderInspector();draw();focusInspectorField(`[data-zone-go="${body}"]`);return;}
+  }
+  const hit=editableNotes().findLast(n=>Math.abs(yOf(getNoteLane(n))-y)<Math.max(10,g.row/2)&&x>=xOf(n.time)-10&&x<=xOf(n.time)+Math.max(12,n.sustain*zoom));
+  if(hit){selection=new Set([hit.id]);selectionRange=null;markerSelection=null;inspector='properties';inspectorVisible=true;applyLayout();cursor=hit.time;lane=getNoteLane(hit);renderInspector();draw();updateClock();focusInspectorField('note-fret');return;}
+  if(x>=g.left&&y>=g.top&&y<g.top+g.lanes.length*g.row){cursor=quantize(timeOf(x));lane=laneOf(y);insertNote();}
+ }));
  on(canvas,'contextmenu',safe(e=>{
   if(mouseModel==='eof'&&!e.shiftKey&&view==='tab'){e.preventDefault();closeContextMenu?.();eofRightClick(e);return;}
   e.preventDefault();closeContextMenu?.();horizontalSelectionAnchor=null;verticalSelectionAnchor=null;
