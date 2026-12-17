@@ -2393,7 +2393,16 @@ let history=new History(demoProject()),arrangementId=history.project.arrangement
   'difficulty-phrase':()=>phraseDifficultyDialog(),
   'difficulty-add':()=>changeScope('Duplicate difficulty level',()=>{addDifficulty(arrangement());selection.clear();}),
   'difficulty-remove':()=>changeScope('Remove difficulty level',()=>{removeDifficulty(arrangement(),arrangement().activeDifficulty??0);selection.clear();}),
-  anchor:async()=>{const a=arrangement(),existing=a.anchors.findIndex(anchor=>Math.abs(anchor.time-cursor)<.001||Math.abs(anchor.time-quantize(cursor))<.001);if(existing>=0){change('Remove anchor',()=>a.anchors.splice(existing,1));return;}if(await dialog('Insert anchor',field(fretCaption(),'anchor-fret',shownFret(Math.min(24-(a.capo||0),Math.max(a.capo>0?0:1,lastFret))),'number',fretBounds(a.capo>0?0:1))+field('Width','anchor-width',4,'number','min="1" max="12"'))){change('Insert anchor',()=>{a.anchors.push({time:quantize(cursor),fret:readFret($('anchor-fret').value,false,a.capo>0?0:1),width:Number($('anchor-width').value)});a.anchors.sort((x,y)=>x.time-y.time);});}},
+  anchor:async()=>{
+   const a=arrangement(),existing=a.anchors.findIndex(anchor=>Math.abs(anchor.time-cursor)<.001||Math.abs(anchor.time-quantize(cursor))<.001);
+   if(existing>=0){change('Remove anchor',()=>a.anchors.splice(existing,1));return;}
+   // Default width is 4 frets, but a chord here wider than that gets a width (and
+   // base fret) that covers it by default; both fields stay freely editable.
+   const time=quantize(cursor),chordFrets=editableNotes().filter(n=>Math.abs(n.time-time)<0.001&&n.fret>0).map(n=>n.fret),span=chordFrets.length?Math.max(...chordFrets)-Math.min(...chordFrets)+1:0,defaultWidth=Math.max(4,span),defaultFret=span>4?Math.min(...chordFrets):Math.min(24-(a.capo||0),Math.max(a.capo>0?0:1,lastFret));
+   if(await dialog('Insert anchor',field(fretCaption(),'anchor-fret',shownFret(defaultFret),'number',fretBounds(a.capo>0?0:1))+field('Width','anchor-width',defaultWidth,'number',`min="1" max="${Math.max(12,span)}"`)+(span>4?`<p class="ws-muted">Notes here span ${span} frets; width defaulted to cover them.</p>`:''))){
+    change('Insert anchor',()=>{a.anchors.push({time,fret:readFret($('anchor-fret').value,false,a.capo>0?0:1),width:Number($('anchor-width').value)});a.anchors.sort((x,y)=>x.time-y.time);});
+   }
+  },
   phrase:async()=>{if(await dialog('Insert phrase',field('Phrase name','phrase-name',`Phrase ${arrangement().phrases.length+1}`)))change('Insert phrase',()=>{arrangement().phrases.push({id:uid(),name:$('phrase-name').value,time:quantize(cursor)});arrangement().phrases.sort((x,y)=>x.time-y.time);});},
   'phrase-remove':()=>change('Remove phrase',()=>{const phrase=arrangement().phrases.findLast(p=>p.time<=cursor);if(phrase)arrangement().phrases=arrangement().phrases.filter(p=>p!==phrase);}),
   section:async()=>{if(await dialog('Insert section',`<label>Section<select id="ws-section-name">${SECTIONS.map(s=>`<option>${s}</option>`).join('')}</select></label>`))change('Insert section',p=>{p.sections.push({name:$('section-name').value,number:1,start_time:quantize(cursor)});p.sections.sort((x,y)=>x.start_time-y.start_time);});},
