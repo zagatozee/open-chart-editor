@@ -2679,6 +2679,19 @@ let history=new History(demoProject()),arrangementId=history.project.arrangement
   e.preventDefault();closeContextMenu?.();horizontalSelectionAnchor=null;verticalSelectionAnchor=null;
   focusBandAt(pointerPoint(e).y);
   const {x,y}=pointerPoint(e),g=geometry(),hit=editableNotes().findLast(n=>Math.abs(yOf(getNoteLane(n))-y)<Math.max(10,g.row/2)&&x>=xOf(n.time)-10&&x<=xOf(n.time)+Math.max(12,n.sustain*zoom));
+  // Right-clicking a marker lane (tones/phrases/sections/anchors) gets that lane's
+  // own action, not the note-editing menu, which was mostly grayed out there anyway.
+  if(!hit&&view==='tab'&&markerKindAt(y)){
+   const kind=markerKindAt(y),list=markerList(kind),timeKey=kind==='sections'?'start_time':'time',existing=[...list].sort((a,b)=>a[timeKey]-b[timeKey]).findLast(item=>item[timeKey]<=timeOf(x));
+   selection.clear();selectionRange=null;cursor=Math.max(0,Math.min(project().duration,quantize(timeOf(x))));
+   markerSelection=existing?{kind,index:list.indexOf(existing)}:null;if(markerSelection)inspector='properties';
+   render();
+   const laneAction={tones:'tone',phrases:'phrase',sections:'section',anchors:'anchor'}[kind],fretted=['guitar','bass'].includes(arrangement().type),singular=kind.replace(/s$/,'');
+   const items=[kind==='anchors'?{label:existing&&Math.abs(existing.time-cursor)<.001?'Remove anchor here':'Insert anchor here',action:'anchor',disabled:!fretted}:{label:`${kind==='tones'?'Allocate tone':`Insert ${singular}`} here`,action:laneAction}];
+   if(markerSelection&&kind!=='anchors')items.push({label:`Remove this ${singular}`,action:'marker-delete'});
+   closeContextMenu=openContextMenu(root,{x:e.clientX,y:e.clientY,items,restoreFocus:canvas,onChoose:safe(async action=>{await actions[action]();canvas.focus({preventScroll:true});})});
+   return;
+  }
   markerSelection=null;selectionRange=null;if(hit){if(!selection.has(hit.id))selection=new Set([hit.id]);cursor=hit.time;lane=getNoteLane(hit);inspector='properties';}else{selection.clear();if(x>=g.left){cursor=Math.max(0,Math.min(project().duration,quantize(timeOf(x))));if(y>=g.top)lane=laneOf(y);}}
   render();const hasNotes=selection.size>0,fretted=['guitar','bass'].includes(arrangement().type),items=[{label:'Select matching notes',action:'select-like',disabled:!hasNotes},{label:'Copy notes',action:'copy',disabled:!hasNotes},{label:'Paste',action:'paste',disabled:!clipboard?.kind},{label:'Delete selected notes',action:'delete',disabled:!hasNotes},{label:'Create chord',action:'chord',disabled:!fretted||selection.size<2},{label:'Transpose up',action:'transpose-up',disabled:!hasNotes||arrangement().type==='drums'},{label:'Transpose down',action:'transpose-down',disabled:!hasNotes||arrangement().type==='drums'},{label:'Insert anchor',action:'anchor',disabled:!fretted},{label:'Insert phrase',action:'phrase'},{label:'Insert section',action:'section'}];
   closeContextMenu=openContextMenu(root,{x:e.clientX,y:e.clientY,items,restoreFocus:canvas,onChoose:safe(async action=>{await actions[action]();canvas.focus({preventScroll:true});})});
