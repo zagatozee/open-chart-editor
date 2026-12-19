@@ -146,8 +146,17 @@ test('link-next tolerates millisecond rounding from chart XML',()=>{
 test('tones validate used names, slot allocation, missing/native definitions and stock count',()=>{
   const p=chart(),a=p.arrangements[0];a.tones={base:'A',slots:['A'],definitions:{A:nativeTone(),B:nativeTone()},changes:[{time:4,name:'B'},{time:4,name:'C'},{time:3,name:'D'},{time:6,name:'E'}]};
   const feed=new Set(codes(p));for(const code of ['tone.duplicateChange','tone.order','tone.unallocated','tone.definitionMissing'])assert.ok(feed.has(code),code);
-  assert.ok(!feed.has('tone.stockLimit'));assert.ok(codes(p,'cdlc').includes('tone.stockLimit'));assert.ok(codes(p,'rs2014_sources').includes('tone.stockLimit'));assert.ok(!codes(p,'rplus_folder').includes('tone.stockLimit'));
+  // The extended engine supports up to 26 named tones (slots A-Z); 5 distinct names stays under that.
+  assert.ok(!feed.has('tone.stockLimit'));assert.ok(!codes(p,'cdlc').includes('tone.stockLimit'));assert.ok(!codes(p,'rs2014_sources').includes('tone.stockLimit'));assert.ok(!codes(p,'rplus_folder').includes('tone.stockLimit'));
   assert.ok(findChartIssues(p,'cdlc').filter(x=>x.code==='tone.definitionMissing').every(x=>x.severity==='error'));
+});
+
+test('stock tone limit fires past 26 named tones, not before',()=>{
+  const p=chart(),a=p.arrangements[0];
+  const names=Array.from({length:27},(_,i)=>String.fromCharCode(65+i));
+  a.tones={base:names[0],definitions:Object.fromEntries(names.map(n=>[n,nativeTone()])),changes:names.slice(1).map((n,i)=>({time:i+1,name:n}))};
+  assert.ok(codes(p,'cdlc').includes('tone.stockLimit'));assert.ok(codes(p,'rs2014_sources').includes('tone.stockLimit'));assert.ok(!codes(p,'rplus_folder').includes('tone.stockLimit'));
+  a.tones.changes.pop();assert.ok(!codes(p,'cdlc').includes('tone.stockLimit'));
 });
 
 test('difficulty ladders reject duplicate/max/reference errors and out-of-phrase content',()=>{

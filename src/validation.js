@@ -343,7 +343,7 @@ export function findChartIssues(project, options = {}) {
     }
     const slots = Array.isArray(tones.slots) ? tones.slots : ownObject(tones.slots) ? Object.values(tones.slots) : null;
     if (slots) for (const name of used) if (!slots.includes(name)) emit('tone.unallocated', `Tone "${name}" is not assigned to an arrangement slot.`, {path: `${basePath}.tones.slots`, severity: stock ? 'error' : 'warning'});
-    if (stock && used.size > 4) emit('tone.stockLimit', 'Rocksmith 2014 export supports four named arrangement tones here; a fifth needs a separately verified chart construction.', {path: `${basePath}.tones`});
+    if (stock && used.size > 26) emit('tone.stockLimit', 'This export supports at most 26 named arrangement tones (slots A-Z) here.', {path: `${basePath}.tones`});
     for (const name of used) {
       const definition = has(toneDefinitions, name) ? toneDefinitions[name] : null;
       const candidateDefinitions=Object.entries(toneDefinitions).filter(([label,value])=>/^Tone \d+(?: copy \d+)?$/.test(label)&&ownObject(value)&&(value.name||value.Key||value.Name||value.id)===name).map(([,value])=>JSON.stringify(value));

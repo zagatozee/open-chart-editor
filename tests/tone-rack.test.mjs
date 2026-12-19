@@ -25,13 +25,14 @@ test('knob edits enforce real ranges, enum steps and optional slot removal',()=>
 test('continuous native float knobs survive import/export and edits without UI-step quantization',()=>{
  const tone=createTone('Original fractional controls');setGear(tone,'Rack1','Rack_StudioEQ');setKnob(tone,'Rack1','Rack_StudioEQ_TrebleFreq',4.25);setKnob(tone,'Rack1','Rack_StudioEQ_Treble',1.125);assert.deepEqual(validateTone(tone),[]);const exported=JSON.parse(exportTone(tone)),restored=importTone(exported);assert.equal(restored.GearList.Rack1.KnobValues.Rack_StudioEQ_TrebleFreq,4.25);assert.equal(restored.GearList.Rack1.KnobValues.Rack_StudioEQ_Treble,1.125);assert.deepEqual(restored,tone);assert.throws(()=>setKnob(tone,'Rack1','Rack_StudioEQ_HiMidQ',.5),/steps/);
 });
-test('allocation limits referenced CDLC tones while FeedBack remains unrestricted',()=>{
- const definitions=Object.fromEntries(['A','B','C','D','E'].map(name=>[name,createTone(name)]));
- const arrangement={tones:{base:'A',definitions,changes:[]}};
- for(const [index,name]of ['B','C','D'].entries())allocateTone(arrangement,index+1,name,{target:'cdlc'});
- assert.throws(()=>allocateTone(arrangement,4,'E',{target:'cdlc'}),/four/);assert.equal(arrangement.tones.changes.length,3);
- allocateTone(arrangement,4,'E');assert.equal(assignToneSlots(arrangement,{target:'feedpak'}).length,5);
- assert.throws(()=>assignToneSlots(arrangement),/four/);assert.throws(()=>allocateTone(arrangement,-1,'A'),/nonnegative/);
+test('allocation limits referenced CDLC tones (26 slots, A-Z) while FeedBack remains unrestricted',()=>{
+ const names=Array.from({length:27},(_,i)=>String.fromCharCode(65+i));
+ const definitions=Object.fromEntries(names.map(name=>[name,createTone(name)]));
+ const arrangement={tones:{base:names[0],definitions,changes:[]}};
+ for(const [index,name]of names.slice(1,26).entries())allocateTone(arrangement,index+1,name,{target:'cdlc'});
+ assert.throws(()=>allocateTone(arrangement,26,names[26],{target:'cdlc'}),/26/);assert.equal(arrangement.tones.changes.length,25);
+ allocateTone(arrangement,26,names[26]);assert.equal(assignToneSlots(arrangement,{target:'feedpak'}).length,27);
+ assert.throws(()=>assignToneSlots(arrangement,{target:'cdlc'}),/26/);assert.throws(()=>allocateTone(arrangement,-1,'A'),/nonnegative/);
 });
 test('tone removal protects allocations, replaces references and copies independently',()=>{
  const original=createTone('A'),copy=copyTone(original,'B');setKnob(copy,'Amp','Amp_AT120_Gain',99);

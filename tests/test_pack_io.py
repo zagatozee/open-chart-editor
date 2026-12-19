@@ -1690,6 +1690,32 @@ class PackIOTests(unittest.TestCase):
         self.assertEqual(restored['tones']['changes'][0]['time'],4)
         self.assertEqual(restored['tones']['definitions']['Clean']['gain'],0.2)
 
+    def test_extended_tone_slots_up_to_26_export_without_truncation(self):
+        song=project()
+        names=[f'Tone{i}' for i in range(26)]
+        song['tones']={'base':names[0],'changes':[{'time':i,'name':n} for i,n in enumerate(names[1:],start=1)],
+                       'definitions':{n:{'gain':0.1} for n in names}}
+        xml=ET.fromstring(p.save_xml(song))
+        self.assertEqual(xml.findtext('tonebase'),names[0])
+        self.assertEqual([xml.findtext('tone'+letter) for letter in 'abcd'],names[:4])
+        events=xml.findall('./tones/tone')
+        self.assertEqual(len(events),25)
+        self.assertEqual(events[-1].get('id'),'25')
+        # tonee..tonez are deliberately not emitted (tag collision with <tones> at letter s);
+        # extended slots are communicated purely through <tones>' per-event id, positional against names.
+        # 's' is skipped here: 'tone'+'s' IS the <tones> event-list tag itself, not a slot declaration.
+        for letter in 'efghijklmnopqrtuvwxyz':
+            self.assertIsNone(xml.find('tone'+letter))
+        self.assertEqual(xml.find('tones').tag,'tones')
+
+    def test_more_than_26_named_tones_is_rejected(self):
+        song=project()
+        names=[f'Tone{i}' for i in range(27)]
+        song['tones']={'base':names[0],'changes':[{'time':i,'name':n} for i,n in enumerate(names[1:],start=1)],
+                       'definitions':{n:{'gain':0.1} for n in names}}
+        with self.assertRaises(p.ProjectError):
+            p.save_xml(song)
+
     def test_frontend_chord_and_long_technique_schema(self):
         song=project(); arr=song['arrangements'][0]
         arr['notes'][0]['techniques']={'palm_mute':True,'hammer_on':True,'slide_to':7,'bend':0.5}

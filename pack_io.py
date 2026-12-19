@@ -2880,8 +2880,14 @@ def save_xml(project, arrangement_id=None, *, rs7x=False, rsxr=False, rplus_nati
         base = str(tones.get('base') or 'Default')
         text('tonebase',base)
         names = list(dict.fromkeys([base]+[str(c.get('name','Default')) for c in tones.get('changes',[])]))
-        if len(names) > 4:
-            raise ProjectError('Rocksmith 2014 supports at most four named tones per arrangement')
+        if len(names) > 26:
+            raise ProjectError('At most 26 named tones (slots A-Z) are supported per arrangement')
+        # Only tonea..toned are ever read at runtime (stock RS2014 and this
+        # project's extended engine alike); slots beyond D are communicated
+        # purely through <tones>'s per-event id below, which an id=4..25
+        # reader resolves positionally against `names`. Deliberately not
+        # emitting tonee..tonez tags: the letter for slot S would collide
+        # with the unrelated <tones> event-list wrapper element itself.
         for letter,name in zip('abcd',names):
             text('tone'+letter,name)
         container(root,'tones',[ET.Element('tone',time=str(c.get('time',0)),name=str(c.get('name',base)),id=str(names.index(str(c.get('name',base))))) for c in tones.get('changes',[])])

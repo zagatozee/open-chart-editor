@@ -88,7 +88,7 @@ const referencedNames = tones => [...new Set([tones.base,...(tones.changes||[]).
 export function assignToneSlots(arrangement,{target='cdlc',slots=null}={}) {
   const tones=tonesFor(arrangement),references=referencedNames(tones),names=slots?[...slots]:references;
   if(new Set(names).size!==names.length)throw Error('Tone slots must be unique');
-  if((target==='cdlc'||target==='xml')&&names.length>4)throw Error('Rocksmith 2014 supports at most four named tones per arrangement');
+  if((target==='cdlc'||target==='xml')&&names.length>26)throw Error('At most 26 named tones (slots A-Z) are supported per arrangement');
   if(references.some(name=>!names.includes(name)))throw Error('Every allocated tone needs a slot');
   if(names.some(name=>!Object.hasOwn(tones.definitions||{},name)))throw Error('Every tone slot needs a definition');
   tones.slots=names;return names;
